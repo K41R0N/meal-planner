@@ -22,7 +22,7 @@ Start with cooking windows and desired meal/portion coverage; reveal advanced ro
 
 Selection honors user preferences/favorites and source data. Explain every recommendation: fits a confirmed window, uses an ingredient already selected, repeats a favorite, or needs timing confirmation. Do not imply diet quality, price savings or safe storage from a tag. Unknown timing cannot qualify as zero minutes under a strict time budget. A window fit needs confirmed elapsed time for the exact amount planned, either entered by the person or kept from a finished cook of that amount; time is never scaled to a different amount, and hands-on time is not inferred from elapsed time.
 
-A swap has two visible scopes: this meal only or this uncooked batch. Show the shopping and portion change before confirmation. Keep locked choices. Reroll only uncooked/unlocked choices. If a feasible pool is too small, explain which constraint reduces it and offer a specific relaxation; do not ignore the constraint silently.
+A swap has two visible scopes: this meal only or this uncooked batch. Show the shopping and portion change before confirmation. Keep locked choices. Reroll only uncooked/unlocked choices. A dish is not proposed for cooking again while its ready food covers at least half its share and another recipe can fill the gap (D018). If a feasible pool is too small, explain which constraint reduces it and offer a specific relaxation; do not ignore the constraint silently.
 
 ## Grocery review and shop
 
@@ -30,15 +30,15 @@ Before shopping, show remaining requirements, already-have amounts/confirmation,
 
 Known compatible quantities combine; variants and incompatible units remain separate. Cup-to-gram guesses do not occur. Already-have means the required amount is covered, not simply that the ingredient exists somewhere. Optional pantry quantities improve coverage, but no inventory setup is mandatory.
 
-A later serving/recipe change recalculates requirements and highlights the delta. An increase invalidates a stale covered/bought amount as necessary; a decrease does not create a second purchase. Manual additions remain. Marking a meal eaten does not silently remove shopping lines or alter purchased history.
+A later serving/recipe change recalculates requirements and highlights the delta. An increase invalidates a stale covered/bought amount as necessary; a decrease does not create a second purchase. A seasoning whose amount no recipe states is listed under Check your cupboard and is not counted as an item to buy (D018). Manual additions remain. Marking a meal eaten does not silently remove shopping lines or alter purchased history.
 
 ## Cook and portion production
 
 Cooking starts in the chosen recipe's context, with scaled ingredients, a current step and readable progress. Current position, relevant ingredient checks and source-specified timer state survive navigation/interruption. A recipe with unknown yield asks the user to confirm the original yield before arithmetic scaling, or allows reading without pretending the amounts have scaled.
 
-Ingredient amounts and method prose must remain consistent: ingredient scaling does not silently rewrite cooking times, temperatures, equipment capacity or hard-coded step amounts. Highlight original-quantity mentions for review until they can be bound safely to structured ingredients. Do not double oven time merely because portions doubled.
+Ingredient amounts and method prose must remain consistent: ingredient scaling does not silently rewrite cooking times, temperatures, equipment capacity or hard-coded step amounts. Highlight original-quantity mentions for review until they can be bound safely to structured ingredients. Do not double oven time merely because portions doubled. A timer is offered only for a duration the step states. An ingredient amount that cannot follow the scale is labelled as not scaled (D018).
 
-Finishing cooking confirms actual yield. It creates ready portions, not food-log entries. A repeated completion tap is idempotent. Storage is chosen/confirmed by the user; no blanket seven-day refrigeration rule. Existing ready food cannot become a different recipe because a future plan was swapped.
+Finishing cooking confirms actual yield. It creates ready portions, not food-log entries. The person may also say that one of the units made is one meal ("One box is one meal", off by default, with the recipe-serving arithmetic shown first); only then does the recipe keep that unit as its confirmed meal portion, with the date it was measured, so later weeks plan useful portions in it. Pieces, slices and other partial units are never confirmed for the person; saved weeks keep the portion size they were planned with. A repeated completion tap is idempotent. Storage is chosen/confirmed by the user; no blanket seven-day refrigeration rule. Existing ready food cannot become a different recipe because a future plan was swapped.
 
 ## Eat, log and repeat
 

@@ -10,7 +10,7 @@ The working application source is `apps/web/`, shared recipe/planning logic is `
 | --- | --- | --- |
 | `apps/web/` | Active React client, PWA public files, app entry, browser persistence, experience UI | Yes, for the shipped client |
 | `apps/web/src/experience/` | Current card-led experience shell, navigation, cooking, planning, and styling | Yes, for approved interface implementation |
-| `apps/web/src/components/` | Import, recipe detail/book, planning, shopping, log, and shared view components | Yes, for client features outside the experience shell |
+| `apps/web/src/components/` | YouTube import screen and shared display helpers | Yes, for client features outside the experience shell |
 | `apps/web/public/data/recipe-bank.json` | Versioned 119-entry seed loaded by the client | Yes, for the checked-in seed snapshot |
 | `packages/meal-domain/src/` | Shared recipe types, validation, catalog/filtering, nutrition, planning, shopping, and YouTube URL parsing | Yes, for domain contracts and deterministic logic |
 | `server/` | Optional HTTP server, import route, media-free YouTube provider, managed recipe extractor, static serving | Yes, for the import API |
@@ -18,7 +18,7 @@ The working application source is `apps/web/`, shared recipe/planning logic is `
 | `tests/` | TypeScript test coverage for domain, experience, storage, and import behavior | Yes, as regression evidence |
 | `docs/` | Product, implementation, integration, and reference documentation | Yes, as documented decisions/evidence |
 | `tools/recipe-import/` | Portable metadata collection and seed export utilities | Yes, for offline/tooling workflows; not runtime code |
-| `dist/` | Generated production client output | No; regenerate with `pnpm build` |
+| `dist/`, `dist-review/` | Generated production client and private review copy | No; regenerate with `pnpm build` or `pnpm build:review` |
 | `src/`, `legacy/` | Preserved original prototype and supporting records | No for new active UI work |
 | `tooling/`, `.claude/`, `.claude-plugin/` | Development-tool pinning, notices, and optional agent/editor configuration | No runtime dependency |
 

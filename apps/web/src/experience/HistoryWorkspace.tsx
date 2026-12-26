@@ -19,6 +19,7 @@ import {
 } from '../components/shared';
 import type { MealbookUIProps } from '../mealbook-contract';
 import { LabelledButton, recipeTime } from './controls';
+import { countUnits } from './presentation';
 
 export interface MacroTotal {
   key: MacroKey;
@@ -112,12 +113,6 @@ export const remainingBatchUnits = (
     0,
   );
 
-const coverageLabel = (total: MacroTotal): string => {
-  if (total.count === 0) return 'No log entries for this date.';
-  if (total.complete) return `Complete · ${total.known}/${total.count} log entries known`;
-  return `Incomplete · ${total.known}/${total.count} log entries known`;
-};
-
 const totalValueLabel = (total: MacroTotal): string => {
   if (total.known === 0) return '—';
   return `${displayNumber(total.value)} ${macroUnits[total.key]}`;
@@ -125,10 +120,10 @@ const totalValueLabel = (total: MacroTotal): string => {
 
 const goalStatus = (total: MacroTotal, target: number | null): string | null => {
   if (target === null) return null;
-  if (total.count === 0) return 'No log entries to compare with this target.';
-  if (!total.complete) return 'Target status unavailable until every log has a known value.';
-  if (total.value >= target) return 'Target reached with complete log coverage.';
-  return `${displayNumber(target - total.value)} ${macroUnits[total.key]} remaining with complete log coverage.`;
+  if (!total.complete)
+    return `Goal ${displayNumber(target)} ${macroUnits[total.key]}; cannot compare while a value is unknown`;
+  if (total.value >= target) return 'Goal reached';
+  return `${displayNumber(target - total.value)} ${macroUnits[total.key]} to go`;
 };
 
 const plural = (count: number, singular: string): string =>
@@ -138,19 +133,18 @@ const logQuantityLabel = (log: ConsumptionEntry, batch: PreparedBatch | undefine
   if (log.batchId) {
     const units = typeof log.batchUnits === 'number' ? log.batchUnits : log.servings;
     return batch
-      ? `Prepared batch · ${displayNumber(units)} ${batch.yieldUnit}`
-      : `Prepared batch · ${displayNumber(units)} units (batch record unavailable)`;
+      ? `${countUnits(units, batch.yieldUnit)} of ready food`
+      : `${displayNumber(units)} of ready food`;
   }
-  if (log.recipeId)
-    return `${displayNumber(log.servings)} recipe-source serving${log.servings === 1 ? '' : 's'}`;
-  return 'Manual total entry';
+  if (log.recipeId) return `${displayNumber(log.servings)} serving${log.servings === 1 ? '' : 's'}`;
+  return 'Entered by you';
 };
 
 function NutritionSnapshot({ nutrition }: { nutrition: Nutrition }) {
   const known = allMacros.filter((key) => isKnownNutritionValue(nutrition[key])).length;
   return (
     <details className="mb-detail">
-      <summary>Nutrition snapshot · {plural(known, 'field')} known</summary>
+      <summary>{known ? 'Nutrition' : 'Nutrition unknown'}</summary>
       <div className="mb-two-fields">
         {allMacros.map((key) => (
           <p key={key}>
@@ -198,9 +192,6 @@ export function ActualCalendar({
       </label>
       {recordedDates.length > 0 && (
         <>
-          <p className="mb-quiet">
-            Recorded dates are shown as log records, not as meal portions or source servings.
-          </p>
           <div className="mb-chip-row" aria-label="Dates with log records">
             {recordedDates.map((item) => (
               <button
@@ -210,7 +201,7 @@ export function ActualCalendar({
                 aria-pressed={item.value === date}
                 onClick={() => onDateChange(item.value)}
               >
-                {dateLabel(item.value)} · {plural(item.count, 'log record')}
+                {dateLabel(item.value)} · {plural(item.count, 'entry').replace('entrys', 'entries')}
               </button>
             ))}
           </div>
@@ -279,32 +270,34 @@ function RecipeSearch({
 
 function DailyTotals({ entries, targets }: { entries: ConsumptionEntry[]; targets: Nutrition }) {
   const totals = useMemo(() => dailyMacroTotals(entries), [entries]);
+  if (!entries.length) return null;
+  const incomplete = totals.some((total) => total.known > 0 && !total.complete);
   return (
     <section className="mb-history-list" aria-labelledby="daily-totals-heading">
-      <h2 id="daily-totals-heading">Actual nutrition</h2>
-      <p className="mb-quiet">
-        Totals add only confirmed snapshot values. A field remains incomplete when any logged entry
-        leaves it unknown.
-      </p>
-      <div className="mb-two-fields">
+      <h2 id="daily-totals-heading">Nutrition that day</h2>
+      <dl className="mb-day-totals">
         {totals.map((total) => {
           const status = goalStatus(total, targets[total.key]);
           return (
-            <article className="mb-history-entry" key={total.key}>
-              <h3>{macroLabels[total.key]}</h3>
-              <strong>
-                {total.complete
-                  ? totalValueLabel(total)
-                  : total.known
-                    ? `Known subtotal · ${totalValueLabel(total)}`
-                    : 'Unknown'}
-              </strong>
-              <p className="mb-quiet">{coverageLabel(total)}</p>
-              {status && <p className="mb-quiet">{status}</p>}
-            </article>
+            <div key={total.key}>
+              <dt>{macroLabels[total.key]}</dt>
+              <dd className={total.known ? '' : 'is-unknown'}>
+                {total.known === 0
+                  ? 'Unknown'
+                  : total.complete
+                    ? totalValueLabel(total)
+                    : `At least ${totalValueLabel(total)}`}
+              </dd>
+              {status && <dd className="mb-quiet">{status}</dd>}
+            </div>
           );
         })}
-      </div>
+      </dl>
+      {incomplete && (
+        <p className="mb-quiet">
+          “At least” means some of the food you logged has no value for that nutrient.
+        </p>
+      )}
     </section>
   );
 }
@@ -331,17 +324,14 @@ function ReadyBatchAlternatives({
 
   return (
     <div className="mb-callout">
-      <strong>Prepared food is available</strong>
-      <p>
-        Logging {recipe.name} below creates a separate recipe-source log and does not change
-        prepared food. To eat prepared food, open one explicit portion confirmation instead.
-      </p>
+      <strong>You have {recipe.name} ready</strong>
+      <p>If you ate some of it, use Have a portion, so the count of what is left stays right.</p>
       {ready.map(({ batch, remaining }) => (
         <div key={batch.id}>
           <p>
             <strong>{batch.recipeSnapshot.name}</strong>
             <br />
-            {displayNumber(remaining)} {batch.yieldUnit} remaining
+            {countUnits(remaining, batch.yieldUnit)} left
           </p>
           <LabelledButton
             className="mb-button--quiet mb-button--small"
@@ -406,7 +396,7 @@ export function EnhancedHistory({ model, dispatch }: Pick<MealbookUIProps, 'mode
       return;
     }
     try {
-      const amount = parsePositiveDecimal(servings, 'Actual recipe-source servings');
+      const amount = parsePositiveDecimal(servings, 'Servings eaten');
       setFormError('');
       const saved = dispatch({
         type: 'ADD_RECIPE_LOG',
@@ -493,10 +483,7 @@ export function EnhancedHistory({ model, dispatch }: Pick<MealbookUIProps, 'mode
       <header className="mb-page-header">
         <div>
           <h1 id="history-heading">History &amp; goals</h1>
-          <p>
-            Food is logged when you confirm it was eaten, not when you plan or cook it. Viewing{' '}
-            {dateLabel(date)}.
-          </p>
+          <p>{dateLabel(date)}. Only food you confirm you ate is listed.</p>
         </div>
         <button
           type="button"
@@ -527,10 +514,7 @@ export function EnhancedHistory({ model, dispatch }: Pick<MealbookUIProps, 'mode
         </button>
         {entryOpen && (
           <div>
-            <p>
-              Recipe logs and manual entries are optional. A saved-recipe log never changes
-              prepared-batch stock.
-            </p>
+            <p>For food that did not come from your ready portions. Those stay as they are.</p>
             <RecipeSearch
               recipes={model.state.recipes}
               onPick={(recipe) => {
@@ -552,7 +536,7 @@ export function EnhancedHistory({ model, dispatch }: Pick<MealbookUIProps, 'mode
             )}
             <div className="mb-two-fields">
               <label className="mb-field">
-                <span>Actual recipe-source servings</span>
+                <span>Servings eaten</span>
                 <input
                   type="text"
                   inputMode="decimal"
@@ -563,14 +547,14 @@ export function EnhancedHistory({ model, dispatch }: Pick<MealbookUIProps, 'mode
               </label>
               <div className="mb-history-entry__actions">
                 <LabelledButton disabled={!selectedRecipe} onClick={addRecipeLog}>
-                  Log selected recipe
+                  Log this recipe
                 </LabelledButton>
                 <button
                   type="button"
                   className="mb-link-button"
                   onClick={() => setManualOpen((value) => !value)}
                 >
-                  {manualOpen ? 'Cancel manual entry' : 'Add manual food'}
+                  {manualOpen ? 'Cancel' : 'Something else'}
                 </button>
               </div>
             </div>
@@ -592,10 +576,7 @@ export function EnhancedHistory({ model, dispatch }: Pick<MealbookUIProps, 'mode
                     required
                   />
                 </label>
-                <p>
-                  Nutrition applies to this whole manual entry. All fields are optional; empty stays
-                  unknown. Decimal commas or decimal points are accepted when you save.
-                </p>
+                <p>Fill in what you know for the whole amount you ate. Empty stays unknown.</p>
                 <div className="mb-two-fields">
                   {allMacros.map((key) => (
                     <label className="mb-field" key={key}>
@@ -617,7 +598,7 @@ export function EnhancedHistory({ model, dispatch }: Pick<MealbookUIProps, 'mode
                     </label>
                   ))}
                 </div>
-                <LabelledButton type="submit">Save manual entry</LabelledButton>
+                <LabelledButton type="submit">Log it</LabelledButton>
               </form>
             )}
           </div>
@@ -643,7 +624,7 @@ export function EnhancedHistory({ model, dispatch }: Pick<MealbookUIProps, 'mode
                         className="mb-link-button"
                         onClick={() => openHistoricalRecipe(log)}
                       >
-                        {log.batchId ? 'View prepared recipe at time of log' : 'View recipe'}
+                        {log.batchId ? 'View recipe as cooked' : 'View recipe'}
                       </button>
                     )}
                     <NutritionSnapshot nutrition={log.nutritionSnapshot} />
@@ -659,10 +640,9 @@ export function EnhancedHistory({ model, dispatch }: Pick<MealbookUIProps, 'mode
             })}
           </ul>
         ) : (
-          <div className="mb-empty mb-empty--short">
-            <h3>No meals logged yet</h3>
-            <p>Use Today’s “Have a portion” confirmation, or add an actual meal here.</p>
-          </div>
+          <p className="mb-quiet">
+            Nothing yet. When you confirm “Have a portion” on Today, it shows up here.
+          </p>
         )}
       </section>
 
@@ -673,13 +653,13 @@ export function EnhancedHistory({ model, dispatch }: Pick<MealbookUIProps, 'mode
           aria-expanded={goalsOpen}
           onClick={openGoals}
         >
-          Personal goals <ChevronDown size={18} />
+          Daily goals <ChevronDown size={18} />
         </button>
         {goalsOpen && (
           <div>
             <p>
-              Optional daily targets. Empty means no target. A target is only compared when that
-              nutrient has complete log coverage for the day.
+              Leave a field empty for no goal. A day is compared only when every logged food has a
+              value.
             </p>
             <div className="mb-two-fields">
               {allMacros.map((key) => (
@@ -694,7 +674,7 @@ export function EnhancedHistory({ model, dispatch }: Pick<MealbookUIProps, 'mode
                     onChange={(event) =>
                       setTargetNutrition((current) => ({ ...current, [key]: event.target.value }))
                     }
-                    placeholder="No target"
+                    placeholder="No goal"
                   />
                 </label>
               ))}

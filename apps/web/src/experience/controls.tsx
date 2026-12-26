@@ -11,6 +11,7 @@ import {
 } from 'react';
 import type { Recipe } from '@domain/types';
 import type { RecipeProfile } from '@domain/experience-types';
+import { assetUrl } from '../asset-url';
 import { displayNumber } from '../components/shared';
 
 export const DialogFeedbackContext = createContext({ text: '', isError: false });
@@ -41,6 +42,8 @@ export function AppDialog({
   className?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  // Pressing inside and releasing outside, as when selecting text, must not close the dialog.
+  const pressedBackdrop = useRef(false);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   const feedback = useContext(DialogFeedbackContext);
@@ -64,16 +67,12 @@ export function AppDialog({
       className={`mb-dialog ${className}`}
       ref={ref}
       aria-labelledby={labelledBy}
+      onPointerDown={(event) => {
+        pressedBackdrop.current = event.target === event.currentTarget;
+      }}
       onClick={(event) => {
-        if (event.target !== event.currentTarget) return;
-        const bounds = event.currentTarget.getBoundingClientRect();
-        if (
-          event.clientX < bounds.left ||
-          event.clientX > bounds.right ||
-          event.clientY < bounds.top ||
-          event.clientY > bounds.bottom
-        )
-          closeRef.current();
+        if (pressedBackdrop.current && event.target === event.currentTarget) closeRef.current();
+        pressedBackdrop.current = false;
       }}
     >
       {feedback.isError && feedback.text && (
@@ -108,7 +107,7 @@ export function macroFacts(recipe: Recipe): Array<{ label: string; value: string
   if (recipe.nutrition.calories !== null)
     facts.push({ label: 'Calories', value: `${displayNumber(recipe.nutrition.calories, 0)} kcal` });
   if (recipe.nutrition.protein !== null)
-    facts.push({ label: 'Protein', value: `${displayNumber(recipe.nutrition.protein)} g` });
+    facts.push({ label: 'Protein', value: `${displayNumber(recipe.nutrition.protein)} g protein` });
   return facts;
 }
 
@@ -118,7 +117,16 @@ const covers: Record<string, string> = {
   'youtube:GbCJnpkWDV0': '/images/covers/quiche.webp',
 };
 
-export function RecipeVisual({ recipe, large = false }: { recipe: Recipe; large?: boolean }) {
+export function RecipeVisual({
+  recipe,
+  large = false,
+  thumbnail = false,
+}: {
+  recipe: Recipe;
+  large?: boolean;
+  /** A small decorative picture beside the recipe's name; the full view carries the source label. */
+  thumbnail?: boolean;
+}) {
   const [failed, setFailed] = useState(false);
   const cover = covers[recipe.id];
   const image = cover ?? recipe.image;
@@ -126,22 +134,26 @@ export function RecipeVisual({ recipe, large = false }: { recipe: Recipe; large?
   useEffect(() => setFailed(false), [image]);
   return (
     <div
-      className={`mb-recipe-visual ${large ? 'mb-recipe-visual--large' : ''} ${!image || failed ? 'mb-recipe-visual--fallback' : ''}`}
+      className={`mb-recipe-visual ${thumbnail ? 'mb-recipe-visual--thumb' : ''} ${large ? 'mb-recipe-visual--large' : ''} ${!image || failed ? 'mb-recipe-visual--fallback' : ''}`}
     >
       {image && !failed ? (
         <img
-          src={image}
-          alt={`${cover ? 'Illustrative cover' : 'Source thumbnail'} for ${recipe.name}`}
+          src={assetUrl(image)}
+          alt={
+            thumbnail
+              ? ''
+              : `${cover ? 'Illustrative cover' : 'Source thumbnail'} for ${recipe.name}`
+          }
           loading={large ? 'eager' : 'lazy'}
           fetchPriority={large ? 'high' : 'auto'}
           onError={() => setFailed(true)}
         />
       ) : (
         <div className="mb-fallback-art" aria-hidden="true">
-          <span>Saved recipe</span>
+          {!thumbnail && <span>Saved recipe</span>}
         </div>
       )}
-      {label && <span className="mb-media-label">{label}</span>}
+      {label && !thumbnail && <span className="mb-media-label">{label}</span>}
     </div>
   );
 }
@@ -185,22 +197,13 @@ export function RecipeCard({
         )}
         <div className="mb-recipe-card__body">
           <h3 id={titleId}>{recipe.name}</h3>
-          {time ? (
-            <p className="mb-card-time">
-              <Clock3 size={15} aria-hidden="true" /> {time}
-            </p>
-          ) : (
-            <p className="mb-card-time">Time not confirmed</p>
-          )}
+          <p className="mb-card-time">
+            <Clock3 size={15} aria-hidden="true" /> {time ?? 'Time not stated'}
+          </p>
           {facts.length > 0 && (
-            <>
-              <div className="mb-facts" aria-label="Nutrition per recipe serving">
-                {facts.map((fact) => (
-                  <span key={fact.label}>{fact.value}</span>
-                ))}
-              </div>
-              <p className="mb-card-nutrition-basis">Per recipe serving</p>
-            </>
+            <p className="mb-facts" aria-label="Nutrition per serving">
+              {facts.map((fact) => fact.value).join(' · ')}
+            </p>
           )}
           <p className="mb-card-source">
             {recipe.creatorCredit || recipe.sourceName || 'Personal recipe'}

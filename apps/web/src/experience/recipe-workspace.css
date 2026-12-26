@@ -21,17 +21,6 @@
   flex: 1 1 160px;
 }
 
-.mb-workspace-filter-summary {
-  margin: 0 0 0.55rem;
-  color: var(--mb-muted);
-  font-size: 0.82rem;
-  line-height: 1.45;
-}
-
-.mb-workspace-filter-summary b {
-  color: var(--mb-ink-soft);
-}
-
 .mb-workspace-macro-grid {
   display: grid;
   gap: 0.55rem;
@@ -43,7 +32,7 @@
   align-items: center;
   gap: 0.38rem;
   color: var(--mb-ink-soft);
-  font-size: 0.82rem;
+  font-size: 0.85rem;
   font-weight: 700;
 }
 
@@ -54,7 +43,7 @@
 
 .mb-workspace-macro-range input {
   width: 100%;
-  min-height: 40px;
+  min-height: 44px;
   padding: 0.46rem 0.52rem;
   border: 1px solid var(--mb-line);
   border-radius: 9px;
@@ -151,34 +140,11 @@
   font-weight: 650;
   font-variant-numeric: tabular-nums;
 }
-.mb-card-nutrition-basis {
-  margin: 0.2rem 0;
-  font-size: 0.75rem;
-  color: var(--mb-muted);
-}
 .mb-swap-recipes {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 0.6rem;
-}
-.mb-notice--error {
-  position: sticky;
-  top: 0.75rem;
-  z-index: 7;
-  color: #762c1d;
-  background: #fff0e8;
-  border: 1px solid #c48e79;
-}
-.mealbook-ui .recipe-import-page {
-  --green: #193f53;
-  --green-dark: #143446;
-  --mint: #eef3ef;
-  --paper: #fbf8f2;
-  --muted: #50636c;
-}
-.mealbook-ui .recipe-import-page .button {
-  border-radius: 12px;
 }
 @media (max-width: 480px) {
   .mb-all-macros {

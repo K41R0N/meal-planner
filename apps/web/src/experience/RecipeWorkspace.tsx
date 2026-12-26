@@ -30,6 +30,8 @@ import './recipe-workspace.css';
 
 const macroKeys: MacroKey[] = ['calories', 'protein', 'carbs', 'fat', 'fiber', 'sugar', 'sodium'];
 
+const PAGE_SIZE = 24;
+
 type BookTab = 'all' | 'favorites' | 'week';
 
 type RangeText = Record<MacroKey, { min: string; max: string }>;
@@ -234,7 +236,7 @@ const profileDraftFromProfile = (profile: RecipeProfile): ProfileDraft => ({
 const tabLabel = (tab: BookTab): string => {
   if (tab === 'favorites') return 'Favorites';
   if (tab === 'week') return 'In my week';
-  return 'All recipes';
+  return 'All';
 };
 
 const filterSummary = (filters: Filters): string[] => {
@@ -316,7 +318,7 @@ export function EnhancedRecipeBook({
     advancedDraftFromFilters(model.filters),
   );
   const [filterError, setFilterError] = useState('');
-  const [shown, setShown] = useState(9);
+  const [shown, setShown] = useState(PAGE_SIZE);
   const deferredSearch = useDeferredValue(model.filters.search);
   const tags = useMemo(() => uniqueLabels(model.state.recipes, 'tags'), [model.state.recipes]);
   const categories = useMemo(
@@ -337,10 +339,15 @@ export function EnhancedRecipeBook({
     });
   }, [effectiveFilters, model.state.recipes, model.week, tab]);
 
-  useEffect(() => setShown(9), [model.filters, tab]);
+  useEffect(() => setShown(PAGE_SIZE), [model.filters, tab]);
 
   const patchSearch = (search: string) => {
     dispatch({ type: 'SET_FILTERS', filters: { ...model.filters, search } });
+  };
+
+  const setRole = (role: Filters['role']) => {
+    dispatch({ type: 'SET_FILTERS', filters: { ...model.filters, role } });
+    setDraft((current) => ({ ...current, role }));
   };
 
   const toggleAdvanced = () => {
@@ -409,20 +416,19 @@ export function EnhancedRecipeBook({
     <section className="mb-page mb-book" aria-labelledby="book-heading">
       <header className="mb-page-header">
         <div>
-          <h1 id="book-heading">Your recipe book</h1>
-          <p>
-            Search your saved recipes, keep favorites close, and narrow the book only when you need
-            to.
-          </p>
+          <h1 id="book-heading">Recipe book</h1>
         </div>
         <div className="mb-header-actions">
           <LabelledButton
             className="mb-button--quiet"
             onClick={() => setManualOpen((open) => !open)}
           >
-            {manualOpen ? 'Close manual recipe' : 'Add a recipe'}
+            {manualOpen ? 'Close' : 'Write a recipe'}
           </LabelledButton>
-          <LabelledButton onClick={() => dispatch({ type: 'NAVIGATE', page: 'import' })}>
+          <LabelledButton
+            className="mb-button--quiet"
+            onClick={() => dispatch({ type: 'NAVIGATE', page: 'import' })}
+          >
             Import from YouTube
           </LabelledButton>
         </div>
@@ -442,28 +448,41 @@ export function EnhancedRecipeBook({
             placeholder="Search recipes or ingredients"
           />
         </label>
-        <div className="mb-tab-row" role="tablist" aria-label="Recipe collections">
-          {(['all', 'favorites', 'week'] as const).map((value) => (
-            <button
-              key={value}
-              type="button"
-              role="tab"
-              aria-selected={tab === value}
-              className={tab === value ? 'is-active' : ''}
-              onClick={() => setTab(value)}
-            >
-              {tabLabel(value)}
-            </button>
-          ))}
-        </div>
         <button
           type="button"
           className="mb-filter-button"
           aria-expanded={advancedOpen}
           onClick={toggleAdvanced}
         >
-          <SlidersHorizontal size={17} /> {advancedOpen ? 'Close filters' : 'Advanced filters'}
+          <SlidersHorizontal size={17} aria-hidden="true" /> {advancedOpen ? 'Close' : 'Filters'}
         </button>
+      </div>
+      <div className="mb-chip-row mb-quick-filters" role="group" aria-label="Quick filters">
+        {(['all', 'favorites', 'week'] as const).map((value) => (
+          <button
+            key={value}
+            type="button"
+            aria-pressed={tab === value}
+            className={tab === value ? 'is-active' : ''}
+            onClick={() => setTab(value)}
+          >
+            {tabLabel(value)}
+          </button>
+        ))}
+        {mealTypes.map((role) => {
+          const active = model.filters.role === role;
+          return (
+            <button
+              key={role}
+              type="button"
+              aria-pressed={active}
+              className={active ? 'is-active' : ''}
+              onClick={() => setRole(active ? 'all' : role)}
+            >
+              {humanRole(role)}
+            </button>
+          );
+        })}
       </div>
 
       {advancedOpen && (
@@ -671,17 +690,23 @@ export function EnhancedRecipeBook({
             <LabelledButton className="mb-button--quiet" onClick={resetFilters}>
               Reset filters
             </LabelledButton>
-            <LabelledButton onClick={applyAdvancedFilters}>Apply advanced filters</LabelledButton>
+            <LabelledButton onClick={applyAdvancedFilters}>Apply filters</LabelledButton>
           </footer>
         </section>
       )}
 
-      <p className="mb-workspace-filter-summary">
-        <b>Active view:</b> {tabLabel(tab)}
-        {activeSummary.length ? <> · {activeSummary.join(' · ')}</> : ' · no advanced filters'}
-      </p>
-      <p className="mb-result-count">
-        {filtered.length} recipe{filtered.length === 1 ? '' : 's'} found
+      <h2 className="sr-only">Recipes</h2>
+      <p className="mb-result-count" role="status">
+        {filtered.length} recipe{filtered.length === 1 ? '' : 's'}
+        {activeSummary.length > 0 && (
+          <>
+            {' '}
+            ({activeSummary.join(', ')}){' '}
+            <button type="button" className="mb-link-button" onClick={resetFilters}>
+              Clear filters
+            </button>
+          </>
+        )}
       </p>
       {filtered.length ? (
         <div className="mb-book-grid">
@@ -696,17 +721,29 @@ export function EnhancedRecipeBook({
       ) : (
         <section className="mb-empty">
           <BookOpen size={30} aria-hidden="true" />
-          <h2>No recipes match this view</h2>
-          <p>Try removing a range, revising an ingredient term, or resetting the filters.</p>
+          <h2>
+            {tab === 'week' && !model.week
+              ? 'You have not planned a week yet'
+              : tab === 'favorites' && !model.state.recipes.some((recipe) => recipe.favorite)
+                ? 'No favorites yet'
+                : 'No recipes match'}
+          </h2>
+          <p>
+            {tab === 'week' && !model.week
+              ? 'Recipes you choose for your week show up here.'
+              : tab === 'favorites' && !model.state.recipes.some((recipe) => recipe.favorite)
+                ? 'Open a recipe and choose Favorite to keep it here.'
+                : 'Try another word, or clear the filters.'}
+          </p>
         </section>
       )}
       {shown < filtered.length && (
         <div className="mb-load-more">
           <LabelledButton
             className="mb-button--quiet"
-            onClick={() => setShown((value) => value + 9)}
+            onClick={() => setShown((value) => value + PAGE_SIZE)}
           >
-            Load 9 more recipes
+            Show more recipes
           </LabelledButton>
         </div>
       )}
@@ -789,7 +826,7 @@ function ManualRecipeForm({
   return (
     <form className="mb-manual-recipe" onSubmit={submit}>
       <header>
-        <h2>Add a manual recipe</h2>
+        <h2>Write a recipe</h2>
         <p>
           Start with what you need to cook and shop. Nutrition and organization can be added later.
         </p>
@@ -1266,7 +1303,19 @@ export function RecipeProfileForm({
           />
         </label>
         <label className="mb-field">
-          <span>Recipe servings in one meal portion</span>
+          <span>
+            Recipe servings in one meal portion{' '}
+            {profile.portionObservedAt &&
+              draft.portionSizeConfirmed &&
+              draft.yieldUnit.trim() === profile.yieldUnit &&
+              draft.sourceUnitsPerPortion === String(profile.sourceUnitsPerPortion) && (
+                <small>
+                  Measured when you cooked it on{' '}
+                  {new Date(profile.portionObservedAt).toLocaleDateString()}: one{' '}
+                  {profile.yieldUnit} is one meal.
+                </small>
+              )}
+          </span>
           <input
             type="text"
             inputMode="decimal"

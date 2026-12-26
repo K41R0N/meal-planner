@@ -1163,6 +1163,25 @@ test('partial ready food keeps the requested target by scheduling a fresh remain
     9,
     'one ready portion plus two fresh choices covers all ten requested portions',
   );
+  // Three of five portions are already made: the other recipe fills the gap instead of a repeat.
+  const batch = app.experience!.batches[0];
+  const mostlyReady = {
+    ...app,
+    experience: {
+      ...app.experience!,
+      batches: [{ ...batch, preparedSourceServings: 3, actualYield: 3 }],
+    },
+  };
+  assert.deepEqual(
+    batchPlanning
+      .proposeWeek(mostlyReady, request, 'mostly-ready')
+      .choices.map((choice) => [choice.recipeId, choice.portions, choice.reuseReady])
+      .sort(),
+    [
+      [freshRecipe.id, 7, false],
+      [readyRecipe.id, 3, true],
+    ],
+  );
   assert.throws(
     () =>
       batchPlanning.proposeWeek(app, { ...request, strictTiming: true }, 'partial-target-strict'),

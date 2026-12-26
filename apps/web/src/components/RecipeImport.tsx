@@ -1,3 +1,5 @@
+import { isReviewBuild } from '../asset-url';
+import { useAsk } from '../experience/confirm';
 import {
   AlertCircle,
   ArrowLeft,
@@ -222,6 +224,7 @@ export function RecipeImport({
   const [saveError, setSaveError] = useState('');
   const [savedRecipe, setSavedRecipe] = useState<Recipe | null>(null);
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const ask = useAsk();
   const [online, setOnline] = useState(() => navigator.onLine);
 
   useEffect(() => {
@@ -245,23 +248,32 @@ export function RecipeImport({
       setError('The shared text did not contain a supported YouTube video link.');
       return;
     }
+    const open = () => {
+      setUrl(initialUrl);
+      setError('');
+    };
     if (initial.current.draft && initial.current.draft.source.videoId !== nextVideoId) {
-      if (
-        !window.confirm(
-          'You have an unfinished recipe review. Discard that draft and open the newly shared video?',
-        )
-      ) {
-        setError(
-          'Your previous review was kept. Finish or save it before opening another shared video.',
-        );
-        return;
-      }
-      setDraft(null);
-      setStatus('ready');
-      setSourceText('');
-    } else if (initial.current.url !== initialUrl && !initial.current.draft) setSourceText('');
-    setUrl(initialUrl);
-    setError('');
+      void ask({
+        title: 'Discard your unfinished review?',
+        body: 'You are still reviewing another recipe. Opening the shared video throws that draft away.',
+        confirmLabel: 'Discard and open',
+        cancelLabel: 'Keep my draft',
+      }).then((discard) => {
+        if (!discard) {
+          setError(
+            'Your previous review was kept. Finish or save it before opening another shared video.',
+          );
+          return;
+        }
+        setDraft(null);
+        setStatus('ready');
+        setSourceText('');
+        open();
+      });
+      return;
+    }
+    if (initial.current.url !== initialUrl && !initial.current.draft) setSourceText('');
+    open();
   }, [initialUrl]);
 
   useEffect(() => {
@@ -510,7 +522,9 @@ export function RecipeImport({
         <p className="import-callout import-callout--warning" role="status">
           <AlertCircle size={18} />
           <span>
-            Import is currently unavailable. Your draft remains on this device for a later retry.
+            {isReviewBuild
+              ? 'This test version has no import service, so links cannot be read here. You can still type a recipe in yourself from the recipe book.'
+              : 'Import is not available right now. Your link and notes stay on this device so you can try again later.'}
           </span>
         </p>
       )}
@@ -522,8 +536,8 @@ export function RecipeImport({
             <div>
               <h2 id="import-source-heading">Add the video and any written recipe text</h2>
               <p>
-                Meal Planner checks the video description first. If it is not enough, the service
-                may use available captions. It never downloads the video.
+                Mealbook reads the video description first, then captions if it needs more. It never
+                downloads the video.
               </p>
             </div>
           </div>
