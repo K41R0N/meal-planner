@@ -286,6 +286,7 @@ export type MealbookAction =
       rememberTiming?: boolean;
       rememberPortion?: boolean;
     }
+  | { type: 'OPEN_COOK'; sessionId: string }
   | { type: 'EXIT_COOK' }
   | { type: 'EAT_OPEN'; batchId: string; units?: number; useId?: string }
   | { type: 'EAT_CANCEL' }

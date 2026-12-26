@@ -9,7 +9,7 @@ import {
   Timer,
   X,
 } from 'lucide-react';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import type {
   CookingSession,
   CookingTimer,
@@ -19,7 +19,10 @@ import type {
 import { defaultRecipeProfile, type MealbookUIProps } from '../mealbook-contract';
 import { displayNumber, makeId } from '../components/shared';
 import { AppDialog, LabelledButton } from './controls';
+import { prepareTimerSound, useTimerClock } from './timers';
 import {
+  clock,
+  timerRemaining,
   durationLabel,
   ingredientAmount,
   stepAmounts,
@@ -32,18 +35,6 @@ const positive = (value: string, fallback: number): number => {
   const parsed = Number(value);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
 };
-
-function timerRemaining(timer: CookingTimer, now: number): number {
-  if (timer.endsAt === null) return timer.remainingSeconds;
-  return Math.max(0, Math.ceil((timer.endsAt - now) / 1000));
-}
-
-function clock(seconds: number): string {
-  const hours = Math.floor(seconds / 3600);
-  const minutes = Math.floor((seconds % 3600) / 60);
-  const rest = String(seconds % 60).padStart(2, '0');
-  return hours ? `${hours}:${String(minutes).padStart(2, '0')}:${rest}` : `${minutes}:${rest}`;
-}
 
 /** Keeps the phone awake while cooking, where the browser allows it. */
 function useAwakeScreen() {
@@ -68,36 +59,6 @@ function useAwakeScreen() {
       void lock?.release().catch(() => undefined);
     };
   }, []);
-}
-
-/** Browsers only allow sound after a tap, so the context is opened when a timer is started. */
-function useTimerSound() {
-  const context = useRef<AudioContext | null>(null);
-  useEffect(() => () => void context.current?.close().catch(() => undefined), []);
-  const prepare = () => {
-    try {
-      context.current ??= new AudioContext();
-      void context.current.resume().catch(() => undefined);
-    } catch {
-      /* No sound available; the visual alert still shows. */
-    }
-  };
-  const ring = () => {
-    navigator.vibrate?.([300, 150, 300]);
-    const audio = context.current;
-    if (!audio || audio.state !== 'running') return;
-    for (const offset of [0, 0.4, 0.8]) {
-      const tone = audio.createOscillator();
-      const volume = audio.createGain();
-      tone.frequency.value = 880;
-      volume.gain.setValueAtTime(0.25, audio.currentTime + offset);
-      volume.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + offset + 0.3);
-      tone.connect(volume).connect(audio.destination);
-      tone.start(audio.currentTime + offset);
-      tone.stop(audio.currentTime + offset + 0.3);
-    }
-  };
-  return { prepare, ring };
 }
 
 const newTimer = (label: string, durationSeconds: number): CookingTimer => ({
@@ -415,27 +376,10 @@ export function CookSurface({ model, dispatch }: Pick<MealbookUIProps, 'model' |
   const session = model.cookSession!;
   const recipe = session.recipeSnapshot;
   const profile = model.state.experience?.recipeProfiles[recipe.id] ?? defaultRecipeProfile();
-  const [now, setNow] = useState(() => Date.now());
+  const now = useTimerClock(session.timers);
   const [addingTimer, setAddingTimer] = useState(false);
   const [finishing, setFinishing] = useState(false);
-  const { prepare, ring } = useTimerSound();
   useAwakeScreen();
-  const running = session.timers.some((timer) => timer.endsAt !== null && timer.endsAt > now);
-  useEffect(() => {
-    if (!running) return;
-    const interval = window.setInterval(() => setNow(Date.now()), 500);
-    return () => window.clearInterval(interval);
-  }, [running]);
-  // Only timers seen running here ring; reopening an old session stays quiet.
-  const wasRunning = useRef(new Set<string>());
-  useEffect(() => {
-    for (const timer of session.timers) {
-      if (timer.endsAt === null) continue;
-      if (timerRemaining(timer, now) > 0) wasRunning.current.add(timer.id);
-      else if (wasRunning.current.delete(timer.id)) ring();
-    }
-  });
-
   const total = recipe.steps.length;
   const index = Math.min(session.stepIndex, Math.max(total - 1, 0));
   const step = recipe.steps[index] ?? null;
@@ -462,15 +406,13 @@ export function CookSurface({ model, dispatch }: Pick<MealbookUIProps, 'model' |
         : [...session.checkedIngredientIds, id],
     });
   const addTimer = (timer: CookingTimer) => {
-    prepare();
-    setNow(Date.now());
+    prepareTimerSound();
     update({ timers: [...session.timers, timer] });
   };
   const toggleTimer = (timer: CookingTimer) => {
-    prepare();
+    prepareTimerSound();
     const time = Date.now();
     const remaining = timerRemaining(timer, time);
-    setNow(time);
     update({
       timers: session.timers.map((item) =>
         item.id === timer.id

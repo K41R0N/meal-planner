@@ -36,4 +36,4 @@ Every screen was walked in a real browser at 412 px and 1280 px before and after
 
 The planner measurement (40 generated weeks from the seed) moved from 39 of 120 to 9 of 120 choices without a stated yield, and from 720 of 1,419 to 455 of 1,457 shopping lines needing review.
 
-Limits: the review was done in one context, not by independent reviewers. No screen reader, physical phone or real cook was involved. Timers ring only while the cooking screen is open.
+Limits: the review was done in one context, not by independent reviewers. No screen reader, physical phone or real cook was involved. Timers ring on every screen while Mealbook is open; a closed app or a locked phone stays silent.

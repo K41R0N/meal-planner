@@ -48,6 +48,7 @@ import { EnhancedRecipeBook, RecipeEditForm, RecipeProfileForm } from './RecipeW
 import { EnhancedHistory } from './HistoryWorkspace';
 import { ShoppingPage } from './ShopPage';
 import { StartCookDialog } from './StartCookDialog';
+import { KitchenTimers } from './timers';
 import { TodayPage } from './TodayPage';
 import { WeekCounts } from './WeekCounts';
 import { WeekPage } from './WeekPage';
@@ -745,6 +746,11 @@ export function MealbookUI({
               <AlertCircle size={17} /> {model.persistenceError}
             </p>
           )}
+          <KitchenTimers
+            sessions={model.state.experience?.sessions ?? []}
+            visible={!cookMode}
+            dispatch={dispatch}
+          />
           {cookMode ? (
             <CookSurface model={model} dispatch={dispatch} />
           ) : page === 'today' ? (

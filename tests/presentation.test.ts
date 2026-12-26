@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
-import type { PurchaseItem } from '../packages/meal-domain/src/experience-types';
+import type { CookingSession, PurchaseItem } from '../packages/meal-domain/src/experience-types';
 import type { IngredientLine, Recipe } from '../packages/meal-domain/src/types';
 import {
   aisleLabel,
   countUnits,
   ingredientAmount,
+  openTimers,
   compareAisles,
   isCupboardCheck,
   readableAmount,
@@ -110,6 +111,38 @@ test('only food amounts are marked in a scaled step, never times or temperatures
       .map((part) => part.text)
       .join(''),
     step,
+  );
+});
+
+test('away from cooking, running and just-finished timers show; paused, old and finished cooks do not', () => {
+  const now = 1_000_000_000;
+  const timer = (id: string, endsAt: number | null) => ({
+    id,
+    label: id,
+    durationSeconds: 600,
+    endsAt,
+    remainingSeconds: 600,
+  });
+  const session = (timers: ReturnType<typeof timer>[], finishedAt: string | null = null) =>
+    ({ id: 's', timers, finishedAt }) as unknown as CookingSession;
+  const shown = openTimers(
+    [
+      session([
+        timer('running', now + 90_000),
+        timer('done', now - 60_000),
+        timer('paused', null),
+        timer('yesterday', now - 86_400_000),
+      ]),
+      session([timer('finished cook', now + 5_000)], '2026-12-26T10:00:00.000Z'),
+    ],
+    now,
+  );
+  assert.deepEqual(
+    shown.map((item) => [item.timer.id, item.remaining]),
+    [
+      ['done', 0],
+      ['running', 90],
+    ],
   );
 });
 

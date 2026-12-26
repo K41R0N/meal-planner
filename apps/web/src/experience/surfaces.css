@@ -536,6 +536,7 @@
 }
 .mb-timer-strip {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.4rem;
   margin: 0 0 0.65rem;
   padding: 0;
@@ -578,6 +579,35 @@
   background: none;
   font-size: 0.9rem;
   font-weight: 600;
+}
+
+.mb-timer-strip--shell {
+  position: sticky;
+  z-index: 10;
+  top: 64px;
+  margin: 0;
+  padding: 0.5rem 1rem;
+  background: var(--mb-oyster);
+}
+.mb-timer-strip--shell li > b:last-child {
+  padding-right: 0.7rem;
+}
+.mb-timer-strip .mb-timer-strip__open {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  flex: 1;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (min-width: 760px) {
+  .mb-timer-strip--shell {
+    top: 0;
+    padding: 0.6rem 1.5rem;
+  }
 }
 
 /* ---- My week ---- */

@@ -1,4 +1,9 @@
-import type { BatchWeek, PurchaseItem } from '@domain/experience-types';
+import type {
+  BatchWeek,
+  CookingSession,
+  CookingTimer,
+  PurchaseItem,
+} from '@domain/experience-types';
 import type { IngredientLine } from '@domain/types';
 import { isSeasoning } from '@domain/seasonings';
 import { displayNumber, shortDate } from '../components/shared';
@@ -134,6 +139,34 @@ export interface StepTimer {
 }
 
 const UNIT_SECONDS: Record<string, number> = { s: 1, m: 60, h: 3600 };
+
+export const timerRemaining = (timer: CookingTimer, now: number): number =>
+  timer.endsAt === null
+    ? timer.remainingSeconds
+    : Math.max(0, Math.ceil((timer.endsAt - now) / 1000));
+
+export const clock = (seconds: number): string => {
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  const rest = String(seconds % 60).padStart(2, '0');
+  return hours ? `${hours}:${String(minutes).padStart(2, '0')}:${rest}` : `${minutes}:${rest}`;
+};
+
+const DONE_VISIBLE_MS = 30 * 60_000;
+
+/** Timers worth showing away from the cooking screen: running, or finished within half an hour. */
+export const openTimers = (
+  sessions: CookingSession[],
+  now: number,
+): Array<{ session: CookingSession; timer: CookingTimer; remaining: number }> =>
+  sessions
+    .filter((session) => !session.finishedAt)
+    .flatMap((session) =>
+      session.timers
+        .filter((timer) => timer.endsAt !== null && now - timer.endsAt < DONE_VISIBLE_MS)
+        .map((timer) => ({ session, timer, remaining: timerRemaining(timer, now) })),
+    )
+    .sort((left, right) => left.remaining - right.remaining);
 
 /** Durations written in the step. A range starts at its shorter end, so the food is checked early. */
 export const stepTimers = (step: string): StepTimer[] => {

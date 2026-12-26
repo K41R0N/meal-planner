@@ -297,6 +297,14 @@ export function useMealbook() {
           if (result.resumed) announce('Picking up where you left off.');
           return true;
         }
+        case 'OPEN_COOK':
+          if (!experience.sessions.some((item) => item.id === action.sessionId && !item.finishedAt))
+            throw new Error('That cooking session is already finished.');
+          cookReturn.current = page;
+          cookReturnRecipe.current = null;
+          setSelectedRecipeId(null);
+          setCookSessionId(action.sessionId);
+          return true;
         case 'UPDATE_COOK':
           run({ type: 'cook.update', sessionId: action.sessionId, patch: action.patch });
           return true;

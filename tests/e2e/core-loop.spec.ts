@@ -221,3 +221,45 @@ test('a downloaded backup restores the week, ready food and learned cooking time
   expect(problems).toEqual([]);
   expect(freshProblems).toEqual([]);
 });
+
+test('a kitchen timer keeps counting on other screens, rings when it is done and leads back', async ({
+  page,
+}) => {
+  const problems = watch(page);
+  await page.clock.install();
+  // Counts the tones a finished timer plays, without needing an audio device.
+  await page.addInitScript(() => {
+    const start = OscillatorNode.prototype.start;
+    (window as unknown as { tones: number }).tones = 0;
+    OscillatorNode.prototype.start = function (when) {
+      (window as unknown as { tones: number }).tones += 1;
+      return start.call(this, when);
+    };
+  });
+  const tones = () => page.evaluate(() => (window as unknown as { tones: number }).tones);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Start cooking' }).click();
+  await page.getByRole('button', { name: 'Timer', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Minutes').fill('2');
+  await dialog.getByLabel(/What for/).fill('Rice');
+  await dialog.getByRole('button', { name: 'Start timer' }).click();
+  await page.getByRole('button', { name: /Leave cooking/ }).click();
+  await go(page, 'Shop');
+  const timers = page.getByRole('list', { name: 'Timers' });
+  await expect(timers.getByText(/^(2:00|1:5\d)$/)).toBeVisible();
+  expect(await tones()).toBe(0);
+  await page.clock.fastForward('02:01');
+  await expect(timers.getByRole('alert')).toHaveText('Done');
+  expect(await tones()).toBe(3);
+  const overflow = () =>
+    page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(await overflow()).toBeLessThanOrEqual(0);
+  await timers.getByRole('button', { name: /^Rice: / }).click();
+  await expect(page.getByText(/^Step 1 of/)).toBeVisible();
+  await page.getByRole('button', { name: 'Dismiss Rice timer' }).click();
+  await page.getByRole('button', { name: /Leave cooking/ }).click();
+  await expect(timers).toHaveCount(0);
+  expect(await tones()).toBe(3);
+  expect(problems).toEqual([]);
+});
