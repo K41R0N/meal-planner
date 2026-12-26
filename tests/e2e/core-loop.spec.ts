@@ -185,7 +185,8 @@ test('a downloaded backup restores the week, ready food and learned cooking time
   await fresh.getByRole('dialog').getByRole('button', { name: 'Restore and replace' }).click();
   await go(fresh, 'Today');
   expect(await leftCount(fresh)).toBe(made);
-  await expect(fresh.getByText(/^40 min for .* · timed when you cooked it$/)).toBeVisible();
+  // The same dish may also be planned for the other meal, so the time can show twice.
+  await expect(fresh.getByText(/^40 min for .* · timed when you cooked it$/).first()).toBeVisible();
   await go(fresh, 'Week');
   await expect(fresh.locator('main .mb-batch-card h2')).toHaveText(week);
 

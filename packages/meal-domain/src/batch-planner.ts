@@ -226,14 +226,19 @@ const dishWord = (recipe: Recipe): string =>
 
 const weightedPick = (state: AppState, candidates: Recipe[], selected: Recipe[]): Recipe => {
   const dishes = new Set(selected.map(dishWord));
+  const cookedToday = new Set(
+    state.experience?.dailyChoices
+      .filter((daily) => daily.batchId && !daily.logId && !daily.useId && daily.date >= today())
+      .map((daily) => daily.recipeId),
+  );
   const weighted = candidates.map((recipe) => ({
     recipe,
     // Preferences, not filters. Your rating scales the whole weight, and a second dish of the
-    // same kind in one week is unlikely.
+    // same kind in one week is unlikely, as is one already standing ready for a meal today.
     weight:
       (3 + (recipe.favorite ? 6 : 0) + (overlapIngredient(recipe, selected) ? 4 : 0)) *
       ratingWeight(state, recipe.id) *
-      (dishes.has(dishWord(recipe)) ? 0.1 : 1),
+      (dishes.has(dishWord(recipe)) || cookedToday.has(recipe.id) ? 0.1 : 1),
   }));
   const total = weighted.reduce((sum, item) => sum + item.weight, 0);
   let cursor = Math.random() * total;
@@ -360,6 +365,14 @@ const futureAllocatedActualUnits = (state: AppState, batch: PreparedBatch): numb
   )
     return 0;
   const from = today();
+  // Food standing ready for a meal chosen on Today is spoken for too. A planned meal is counted below.
+  const chosen = experience.dailyChoices.reduce((sum, daily) => {
+    if (daily.batchId !== batch.id || daily.logId || daily.useId || daily.date < from) return sum;
+    const source =
+      (daily.portions ?? experience.household.people) *
+      sourceUnitsFor(profileFor(state, daily.recipeId));
+    return sum + (source * batch.actualYield) / batch.preparedSourceServings;
+  }, 0);
   return experience.weeks.reduce((sum, week) => {
     if (!week.confirmed && week.id !== experience.activeWeekId) return sum;
     const choices = new Map(week.choices.map((choice) => [choice.id, choice]));
@@ -392,7 +405,7 @@ const futureAllocatedActualUnits = (state: AppState, batch: PreparedBatch): numb
         return allocated + Math.max(0, expectedActualUnits - consumedForUse);
       }, 0)
     );
-  }, 0);
+  }, chosen);
 };
 
 interface ReadyCandidate {
@@ -965,28 +978,50 @@ const makeDraftChoices = (
     const gaps = request.slots.filter((slot) =>
       dates.some((date) => !occupied.has(`${date}|${slot}`)),
     );
-    const [fresh] = specs
-      .filter(
-        (spec) =>
-          spec.cookedIn &&
-          gaps.some((slot) => compatible(spec.recipe, slot)) &&
-          spec.portions - totalUses(allocated.get(spec.choiceId) ?? []) > epsilon,
-      )
-      .sort(
-        (left, right) =>
-          (recipeMinutes(state, left.recipe)?.total ?? Infinity) -
-          (recipeMinutes(state, right.recipe)?.total ?? Infinity),
-      );
+    const spare = (spec: AllocationSpec) =>
+      spec.portions - totalUses(allocated.get(spec.choiceId) ?? []) > epsilon;
+    // With portions to spare first; otherwise one whose other meals the spare food can take over.
+    const options = specs.some(spare)
+      ? specs
+          .filter((spec) => spec.cookedIn && gaps.some((slot) => compatible(spec.recipe, slot)))
+          .sort(
+            (left, right) =>
+              Number(spare(right)) - Number(spare(left)) ||
+              (recipeMinutes(state, left.recipe)?.total ?? Infinity) -
+                (recipeMinutes(state, right.recipe)?.total ?? Infinity),
+          )
+      : [];
+    // One recipe is usually enough. Otherwise the spare food has to be cooked earlier as well.
+    const tries = [
+      ...options.map((spec) => [spec]),
+      ...options.flatMap((spec) =>
+        specs
+          .filter((other) => other !== spec && other.cookedIn && spare(other))
+          .map((other) => [spec, other]),
+      ),
+    ];
+    const filled = occupied.size;
+    const fresh = tries.find((group) => {
+      const windows = group.map((spec) => spec.cookedIn);
+      for (const spec of group) spec.cookedIn = undefined;
+      const next = allocate();
+      if (next.occupied.size > filled) {
+        ({ occupied, uses: allocated } = next);
+        return true;
+      }
+      group.forEach((spec, index) => (spec.cookedIn = windows[index]));
+      return false;
+    });
     if (!fresh) break;
-    fresh.cookedIn = undefined;
-    const choice = choices.find((item) => item.id === fresh.choiceId)!;
-    choice.windowId = null;
-    choice.timingFit = 'unknown';
-    choice.explanations = addUnique(
-      choice.explanations,
-      'Cooked on the day, because its first meal comes before your cooking time.',
-    );
-    ({ occupied, uses: allocated } = allocate());
+    for (const spec of fresh) {
+      const choice = choices.find((item) => item.id === spec.choiceId)!;
+      choice.windowId = null;
+      choice.timingFit = 'unknown';
+      choice.explanations = addUnique(
+        choice.explanations,
+        'Cooked on the day, because its first meal comes before your cooking time.',
+      );
+    }
   }
   for (const key of occupied) occupiedTargets.add(key);
   for (const use of [...allocated.values()].flat()) usedIds.add(use.id);

@@ -607,3 +607,45 @@ test('moving a meal onto another trades their places, and Today follows', () => 
   assert.equal(meal.context.use?.id, other.id);
   assert.doesNotThrow(() => validateState(JSON.parse(JSON.stringify(snapshot.state))));
 });
+
+test('food cooked for one of today’s meals is not planned for another', () => {
+  const lunches = bank.filter((recipe) => recipe.roles.includes('lunch')).slice(0, 3);
+  const planned = (made: number) => {
+    const snapshot = run(
+      createSnapshot(food.ensureDay({ ...book(), recipes: lunches, experience: undefined }, DATE)),
+      {
+        type: 'cook.start',
+        sessionId: 'cook',
+        recipeId: lunches[0].id,
+        sourceServings: made,
+        slot: 'lunch',
+      },
+      {
+        type: 'cook.finish',
+        sessionId: 'cook',
+        batchId: 'batch',
+        actualYield: made,
+        yieldUnit: 'portion',
+        storage: 'fridge',
+        storageNotes: '',
+        reheatNotes: '',
+      },
+      {
+        type: 'week.propose',
+        weekId: 'week',
+        request: request({
+          slots: ['lunch'],
+          distinctRecipes: 3,
+          targetPortions: 14,
+          windows: [],
+          reuseReady: true,
+        }),
+      },
+    );
+    return activeWeek(snapshot.state)!
+      .choices.filter((choice) => choice.readyBatchId === 'batch')
+      .reduce((sum, choice) => sum + choice.portions, 0);
+  };
+  assert.equal(planned(2), 0, 'both portions are for today’s lunch');
+  assert.equal(planned(4), 2, 'only what today’s lunch leaves over');
+});
