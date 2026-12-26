@@ -1,4 +1,5 @@
 import { filterRecipes } from './catalog';
+import { isSeasoning } from './seasonings';
 import type { BatchPlanningAPI } from './experience-api';
 import type {
   BatchChoice,
@@ -189,6 +190,7 @@ const validateRequest = (request: BatchPlanRequest): void => {
 const ingredientTerms = (recipe: Recipe): Set<string> =>
   new Set(
     recipe.ingredients
+      .filter((ingredient) => !isSeasoning(ingredient.name, ingredient.aisle))
       .map((ingredient) => ingredient.name.toLocaleLowerCase().trim())
       .filter(Boolean),
   );
@@ -202,7 +204,12 @@ const overlapIngredient = (recipe: Recipe, selected: Recipe[]): string | null =>
 const weightedPick = (candidates: Recipe[], selected: Recipe[]): Recipe => {
   const weighted = candidates.map((recipe) => ({
     recipe,
-    weight: 1 + (recipe.favorite ? 3 : 0) + (overlapIngredient(recipe, selected) ? 2 : 0),
+    // Preferences, not filters: a stated yield makes the shopping amounts scalable.
+    weight:
+      1 +
+      (recipe.favorite ? 6 : 0) +
+      (recipe.baseServings !== null ? 6 : 0) +
+      (overlapIngredient(recipe, selected) ? 4 : 0),
   }));
   const total = weighted.reduce((sum, item) => sum + item.weight, 0);
   let cursor = Math.random() * total;
@@ -373,11 +380,11 @@ const baseExplanations = (recipe: Recipe, profile: RecipeProfile, selected: Reci
   );
   if (shared) explanations.push(`Shares ${shared} with another chosen recipe.`);
   if (!profile.portionSizeConfirmed)
-    explanations.push(
-      'Portion size is not confirmed; source units stay separate from meal portions.',
-    );
+    explanations.push('Portion size is not confirmed, so one recipe serving counts as one meal.');
   if (recipe.baseServings === null)
-    explanations.push('Recipe yield is unknown, so grocery quantities will need review.');
+    explanations.push(
+      'The recipe does not say how many it serves, so its grocery amounts are listed as written.',
+    );
   return explanations;
 };
 
