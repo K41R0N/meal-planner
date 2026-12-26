@@ -19,8 +19,11 @@ const watch = (page: Page): string[] => {
     if (response.status() >= 400 && !new URL(response.url()).pathname.startsWith('/fonts/'))
       problems.push(`${response.status()}: ${response.url()}`);
   });
-  // Restoring a backup asks for confirmation with a native prompt.
-  page.on('dialog', (dialog) => dialog.accept());
+  // Every question is asked inside the page; a browser prompt would be blocked where it is embedded.
+  page.on('dialog', (dialog) => {
+    problems.push(`browser prompt: ${dialog.message()}`);
+    void dialog.dismiss();
+  });
   return problems;
 };
 
@@ -41,9 +44,9 @@ const leftCount = async (page: Page): Promise<number> =>
 const confirmWeek = async (page: Page): Promise<string[]> => {
   await go(page, 'My week');
   const main = page.locator('main');
-  await main.getByLabel('Useful portions').fill('3');
-  await main.getByLabel('Recipes to cook').fill('3');
-  await main.getByRole('button', { name: 'Make a small proposal' }).click();
+  await main.getByLabel('Portions to have ready', { exact: true }).fill('3');
+  await main.getByLabel('Recipes to cook', { exact: true }).fill('3');
+  await main.getByRole('button', { name: 'Suggest a week' }).click();
   const names = await main.locator('.mb-batch-card h2').allInnerTexts();
   expect(names).toHaveLength(3);
   await main.getByRole('button', { name: 'Confirm my week' }).click();
@@ -140,7 +143,7 @@ test('a downloaded backup restores the week, ready food and learned cooking time
   // A meal portion is never implied: the choice starts off and states its arithmetic.
   const portion = finish.getByRole('checkbox', { name: /is one meal/ });
   await expect(portion).not.toBeChecked();
-  await expect(finish.getByText(/recipe servings\)\. Leave this off for pieces/)).toBeVisible();
+  await expect(finish.getByText(/recipe servings?\)\. Leave this off for pieces/)).toBeVisible();
   await portion.check();
   await finish.getByRole('button', { name: 'Confirm ready food' }).click();
   await expect(page.getByText(/^40 min for .* · timed when you cooked it$/)).toBeVisible();
@@ -172,6 +175,7 @@ test('a downloaded backup restores the week, ready food and learned cooking time
   await fresh.goto('/');
   await openSettings(fresh);
   await fresh.getByLabel('Restore backup').setInputFiles(backup);
+  await fresh.getByRole('dialog').getByRole('button', { name: 'Restore and replace' }).click();
   await go(fresh, 'Today');
   expect(await leftCount(fresh)).toBe(made);
   await expect(fresh.getByText(/^40 min for .* · timed when you cooked it$/)).toBeVisible();
@@ -208,6 +212,7 @@ test('a downloaded backup restores the week, ready food and learned cooking time
   );
   await openSettings(fresh);
   await fresh.getByLabel('Restore backup').setInputFiles(versionOne);
+  await fresh.getByRole('dialog').getByRole('button', { name: 'Restore and replace' }).click();
   await expect(fresh.getByText(/Current book: 1 recipe/)).toBeVisible();
   await go(fresh, 'Today');
   await expect(fresh.getByRole('heading', { name: dinner.name })).toBeVisible();

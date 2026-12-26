@@ -29,3 +29,11 @@ The blind screenshot critique scored its narrow visual/usability evidence at 6.8
 The corrected isolated browser scenario completed successfully with no runtime errors: Today launch, cooking checks/step surviving immediate reload, ready confirmation without intake, one actual-intake record and stock reduction, reachable mobile history and Undo, a three-choice useful batch week explicitly confirmed, identical saved choice IDs after reload, a shopping purchase and purchase history surviving another reload. These checks used a fresh test profile, not the user's Preview storage, and did not make paid extraction calls.
 
 The synchronized original meal-planner feature branch also passed its strict TypeScript check and all 87 tests with the frozen lockfile. The active client production build completed successfully. Release remains deliberately unpublished.
+
+## Usable foundations pass, December 26, 2026
+
+Every screen was walked in a real browser at 412 px and 1280 px before and after the rebuild, on the production build. The review copy was also run at 360 px and 1280 px from a sub-path under a restrictive content policy: no sideways scrolling, no browser prompts, no page errors, and the book survived a reload. An automated accessibility scan (axe-core) reported one heading-order issue, fixed, and one naming rule on recipe cards, kept because a card's accessible name is deliberately its title. The Impeccable detector reported no findings in `apps/web/src`.
+
+The planner measurement (40 generated weeks from the seed) moved from 39 of 120 to 9 of 120 choices without a stated yield, and from 720 of 1,419 to 455 of 1,457 shopping lines needing review.
+
+Limits: the review was done in one context, not by independent reviewers. No screen reader, physical phone or real cook was involved. Timers ring only while the cooking screen is open.

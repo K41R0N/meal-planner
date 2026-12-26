@@ -434,10 +434,16 @@ const apportionReadyPortions = (
       ];
     }),
   );
-  const freshRecipes = recipes.filter(
+  const shortRecipes = recipes.filter(
     (recipe) =>
       (portions.get(recipe.id) ?? 0) - (allocations.get(recipe.id)?.portions ?? 0) > epsilon,
   );
+  // A dish whose ready food covers half its share or more is not cooked again while another
+  // recipe can fill the gap; a single leftover portion still gets a fresh batch beside it.
+  const mostlyMissing = shortRecipes.filter(
+    (recipe) => allocations.get(recipe.id)!.portions + epsilon < (portions.get(recipe.id) ?? 0) / 2,
+  );
+  const freshRecipes = mostlyMissing.length > 0 ? mostlyMissing : shortRecipes;
   const readyTotal = [...allocations.values()].reduce(
     (sum, allocation) => sum + allocation.portions,
     0,

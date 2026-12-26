@@ -5,10 +5,13 @@ import type { PurchaseItem } from '../packages/meal-domain/src/experience-types'
 import type { IngredientLine, Recipe } from '../packages/meal-domain/src/types';
 import {
   aisleLabel,
+  countUnits,
+  ingredientAmount,
   compareAisles,
   isCupboardCheck,
   readableAmount,
   shopAmount,
+  stepAmounts,
   stepIngredients,
   stepTimers,
   weekName,
@@ -90,16 +93,58 @@ test('a step shows the ingredients it names, and a shared word alone is not a ma
     'Low-fat cream cheese',
   ]);
   assert.deepEqual(names('Preheat the oven.'), []);
+  assert.deepEqual(names('Bake to melt and colour the cheese.'), []);
+});
+
+test('only food amounts are marked in a scaled step, never times or temperatures', () => {
+  const marked = (step: string) =>
+    stepAmounts(step)
+      .filter((part) => part.amount)
+      .map((part) => part.text);
+  assert.deepEqual(marked('Bake at 190°C for 20–25 minutes, then add 100ml water.'), ['100']);
+  assert.deepEqual(marked('Preheat to 180 degrees or gas mark 4.'), []);
+  assert.deepEqual(marked('Divide into 4 bowls with ½ tsp salt.'), ['4', '½']);
+  const step = 'Add 200 g pasta, cook 10 min at 180C.';
+  assert.equal(
+    stepAmounts(step)
+      .map((part) => part.text)
+      .join(''),
+    step,
+  );
+});
+
+test('yield units are counted in plain words', () => {
+  assert.equal(countUnits(4, 'recipe serving'), '4 servings');
+  assert.equal(countUnits(1, 'portions'), '1 portion');
+  assert.equal(countUnits(2.5, 'wrap'), '2.5 wraps');
 });
 
 test('shopping amounts read like a list and never round down', () => {
   assert.equal(readableAmount(337.5, 'g'), '338 g');
   assert.equal(readableAmount(1500, 'g'), '1.5 kg');
-  assert.equal(readableAmount(4.5, 'tsp'), '1½ tbsp');
+  assert.equal(readableAmount(4.5, 'tsp'), '4½ tsp');
   assert.equal(readableAmount(0.188, 'cup'), 'about ¼ cup');
   assert.equal(readableAmount(4.5, null), '4½');
   assert.equal(readableAmount(0.95, null), 'about 1');
   assert.equal(readableAmount(2, 'fillets'), '2 fillets');
+});
+
+test('whole things are bought whole; cooking keeps the recipe wording until the batch is scaled', () => {
+  const onion = { name: 'Onion', unit: null, quantity: 0.75, remainingQuantity: 0.75 };
+  assert.equal(shopAmount(item(onion)).text, '1');
+  const tin = { ...line('Tomatoes'), quantity: 400, unit: 'g', quantityText: '1 tin 400g' };
+  assert.equal(ingredientAmount(tin, 1), '1 tin 400g');
+  assert.equal(ingredientAmount(tin, null), '1 tin 400g');
+  assert.equal(ingredientAmount(tin, 0.5), '200 g');
+  const courgette = {
+    ...line('Courgette'),
+    quantity: null,
+    unit: null,
+    quantityText: '1/2 medium',
+  };
+  assert.equal(ingredientAmount(courgette, 1), '1/2 medium');
+  assert.equal(ingredientAmount(courgette, 2), '1/2 medium (not scaled)');
+  assert.equal(ingredientAmount({ ...courgette, quantityText: 'to taste' }, 2), 'to taste');
 });
 
 test('an amount that cannot be scaled is shown as the recipe wrote it, not hidden', () => {
@@ -117,7 +162,8 @@ test('an amount that cannot be scaled is shown as the recipe wrote it, not hidde
 test('only an unmeasured seasoning folds into the cupboard check', () => {
   const salt = { name: 'Salt', aisle: 'spices_herbs', contributions: [contribution('Salt')] };
   assert.equal(isCupboardCheck(item(salt)), true);
-  assert.equal(isCupboardCheck(item({ ...salt, covered: true })), false);
+  // Ticking it off must not move it to another group.
+  assert.equal(isCupboardCheck(item({ ...salt, covered: true })), true);
   assert.equal(isCupboardCheck(item({ ...salt, contributions: [contribution('1 tsp')] })), false);
   assert.equal(isCupboardCheck(item({ contributions: [contribution('Cabbage')] })), false);
 });

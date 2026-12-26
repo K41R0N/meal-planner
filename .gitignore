@@ -18,3 +18,4 @@ android/
 apps/web/public/fonts/
 test-results/
 playwright-report/
+dist-review/

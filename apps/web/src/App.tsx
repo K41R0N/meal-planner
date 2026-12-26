@@ -1,5 +1,6 @@
 import { lazy, Suspense, useState } from 'react';
 import { useMealbook } from './useMealbook';
+import { assetUrl } from './asset-url';
 import './boot.css';
 
 // Start fetching the experience chunk while private state/seed data loads.
@@ -10,7 +11,7 @@ function Opening() {
   return (
     <main className="mealbook-opening" aria-busy="true" aria-label="Opening your recipe book">
       <div className="mealbook-opening__brand">
-        <img src="/icon.svg" alt="" width="38" height="38" /> Mealbook
+        <img src={assetUrl('/icon.svg')} alt="" width="38" height="38" /> Mealbook
       </div>
       <p>Your next meal, one clear step.</p>
       <div className="mealbook-skeleton" aria-hidden="true">
@@ -19,7 +20,7 @@ function Opening() {
         <span />
         <i />
       </div>
-      <p className="mealbook-opening__status">Opening today’s recipe…</p>
+      <p className="mealbook-opening__status">Opening your recipe book…</p>
     </main>
   );
 }
@@ -33,7 +34,7 @@ export default function App() {
     return (
       <main className="mealbook-opening mealbook-opening--error">
         <div className="mealbook-opening__brand">
-          <img src="/icon.svg" alt="" width="38" height="38" /> Mealbook
+          <img src={assetUrl('/icon.svg')} alt="" width="38" height="38" /> Mealbook
         </div>
         <h1>Your book needs attention</h1>
         <p role="alert">{app.loadError || 'The saved recipe book could not be opened.'}</p>

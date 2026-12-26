@@ -63,7 +63,6 @@ export const readableAmount = (quantity: number, unit: string | null): string =>
       return `${displayNumber(quantity / 1000, 2)} ${unit === 'g' ? 'kg' : 'litres'}`;
     return `${displayNumber(quantity, quantity < 10 ? 1 : 0)} ${unit}`;
   }
-  if (unit === 'tsp' && quantity >= 3) return `${kitchenNumber(quantity / 3)} tbsp`;
   return `${kitchenNumber(quantity)}${unit && unit !== 'count' ? ` ${unit}` : ''}`;
 };
 
@@ -77,7 +76,14 @@ export interface ShopAmount {
 
 export const shopAmount = (item: PurchaseItem): ShopAmount => {
   const known = item.covered ? item.quantity : item.remainingQuantity;
-  if (known !== null) return { text: readableAmount(known, item.unit), asWritten: false };
+  if (known !== null) {
+    // Whole things are bought whole: half an onion still means buying one.
+    const whole = item.unit === null || item.unit === 'count';
+    return {
+      text: readableAmount(whole ? Math.ceil(known - 0.001) : known, item.unit),
+      asWritten: false,
+    };
+  }
   const written = item.contributions
     .map((contribution) =>
       contribution.quantity !== null
@@ -90,15 +96,21 @@ export const shopAmount = (item: PurchaseItem): ShopAmount => {
 
 /** A seasoning whose amount no recipe states: something to check at home, not a line to buy. */
 export const isCupboardCheck = (item: PurchaseItem): boolean =>
-  item.quantity === null &&
-  !item.covered &&
-  !shopAmount(item).text &&
-  isSeasoning(item.name, item.aisle);
+  item.quantity === null && !shopAmount(item).text && isSeasoning(item.name, item.aisle);
+
+/** Counts of a saved yield unit, e.g. "3 servings", "1 portion", "2 wraps". */
+export const countUnits = (count: number, unit: string): string => {
+  const name = unit.trim().replace(/^recipe serving/i, 'serving') || 'portion';
+  const one = name.replace(/s$/i, '');
+  return `${displayNumber(count)} ${count === 1 ? one : /s$/i.test(name) ? name : `${name}s`}`;
+};
 
 // ---- Weeks ----------------------------------------------------------------
 
 export const weekName = (week: Pick<BatchWeek, 'label' | 'weekStart'>): string =>
-  !week.label || week.label === `Week of ${week.weekStart}`
+  !week.label ||
+  week.label === `Week of ${week.weekStart}` ||
+  week.label === `Draft for ${week.weekStart}`
     ? `Week of ${shortDate(week.weekStart)}`
     : week.label;
 
@@ -142,12 +154,51 @@ export const durationLabel = (seconds: number): string => {
   return `${displayNumber(seconds / 60)} min`;
 };
 
+/**
+ * Splits a step so the food amounts in it can be marked when the batch is scaled. Times and
+ * temperatures are left alone: they do not change with the amount.
+ */
+export const stepAmounts = (step: string): Array<{ text: string; amount: boolean }> => {
+  const pattern =
+    /((?:gas mark|step)\s*\d+|\d+(?:[.,]\d+)?(?:\s*(?:–|—|-|to)\s*\d+(?:[.,]\d+)?)?[\s-]*(?:°|º|degrees?\b|[CF]\b|%|seconds?\b|secs?\b|minutes?\b|mins?\b|hours?\b|hrs?\b))|(\d+(?:[./,]\d+)?|[½¼¾⅓⅔⅛])/gi;
+  const parts: Array<{ text: string; amount: boolean }> = [];
+  let last = 0;
+  for (const match of step.matchAll(pattern)) {
+    if (match[2] === undefined) continue;
+    if (match.index > last) parts.push({ text: step.slice(last, match.index), amount: false });
+    parts.push({ text: match[2], amount: true });
+    last = match.index + match[2].length;
+  }
+  if (last < step.length) parts.push({ text: step.slice(last), amount: false });
+  return parts;
+};
+
+/**
+ * The recipe's own wording, unless the batch is scaled and the amount can follow it. An amount
+ * that cannot follow says so, because it is still for the original batch.
+ */
+export const ingredientAmount = (item: IngredientLine, scale: number | null): string => {
+  const written = item.quantityText.trim();
+  const scaled = scale !== null && Math.abs(scale - 1) > 0.001;
+  if (item.quantity !== null && (scaled || !written))
+    return readableAmount(item.quantity * (scale ?? 1), item.unit);
+  return scaled && MEASURE.test(written) ? `${written} (not scaled)` : written;
+};
+
 const DESCRIPTORS = new Set(
   (
     'a an and of or the to for in with choice your fresh dry dried raw cooked uncooked frozen tinned canned ' +
     'grated chopped diced sliced minced crushed shredded beaten melted softened lean light low fat free full ' +
     'reduced large medium small extra virgin boneless skinless finely roughly thinly optional plain ' +
     'high protein style ground lazy unspecified topping taste'
+  ).split(' '),
+);
+// On their own these name a kind of food, not one ingredient: "colour the cheese" is not the
+// cream cheese, even when that is the only line with "cheese" in its name.
+const KINDS = new Set(
+  (
+    'cheese sauce seasoning powder cream milk oil stock paste mix spice herb leaf juice water ' +
+    'flour sugar bread breast thigh mince fillet green red yellow white black brown sweet hot baby'
   ).split(' '),
 );
 const singular = (word: string): string =>
@@ -185,7 +236,9 @@ export const stepIngredients = (step: string, ingredients: IngredientLine[]): In
       text = text.replaceAll(phrase, ' · ');
     } else if (
       !single &&
-      tokens.some((token) => uses.get(token) === 1 && text.includes(` ${token} `))
+      tokens.some(
+        (token) => !KINDS.has(token) && uses.get(token) === 1 && text.includes(` ${token} `),
+      )
     )
       matched.add(item);
   }

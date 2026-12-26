@@ -51,7 +51,9 @@ export function WeekCounts({ state }: { state: AppState }) {
         </p>
       )}
       <div>
-        <LabelledButton onClick={() => void copy()}>Copy for weekly log</LabelledButton>
+        <LabelledButton className="mb-button--quiet" onClick={() => void copy()}>
+          Copy for weekly log
+        </LabelledButton>
       </div>
       {status && (
         <p className="mb-quiet" role="status">

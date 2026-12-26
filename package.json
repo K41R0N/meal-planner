@@ -9,6 +9,7 @@
     "dev:server": "IMPORT_API_ENABLED=true tsx watch server/index.ts",
     "start": "NODE_ENV=production tsx server/index.ts",
     "build": "node scripts/prepare-fonts.mjs && tsc --noEmit && vite build && node scripts/generate-sw.mjs",
+    "build:review": "tsc --noEmit && vite build --mode review",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
     "docs:check": "node scripts/check-doc-links.mjs",

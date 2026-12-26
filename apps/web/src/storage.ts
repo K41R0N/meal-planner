@@ -1,6 +1,7 @@
 import { openDB } from 'idb';
 import { validateState, validateRecipes } from '@domain/index';
 import { emptyNutrition, type AppState } from '@domain/types';
+import { assetUrl, isReviewBuild } from './asset-url';
 import { selectStorageRecord, wrapStorageRecord } from './storage-records';
 
 const KEY = 'personal-meal-planner-v1';
@@ -33,7 +34,7 @@ export async function loadState(): Promise<AppState> {
     latestStamp = Math.max(latestStamp, cached.savedAt);
     return validateState(cached.state);
   }
-  const response = await fetch('/data/recipe-bank.json');
+  const response = await fetch(assetUrl('/data/recipe-bank.json'));
   if (!response.ok)
     throw new Error(
       'The recipe bank could not be loaded. Reconnect once to finish the first download.',
@@ -90,8 +91,26 @@ export function saveState(state: AppState): Promise<void> {
   return write;
 }
 
-export function downloadJson(data: unknown, filename: string): void {
-  const blob = new Blob([JSON.stringify(data, null, 2) + '\n'], { type: 'application/json' });
+interface HostDownloads {
+  save: (file: { filename: string; data: string }) => Promise<unknown>;
+}
+interface ReviewHost {
+  use?: (capability: 'downloads') => Promise<HostDownloads | null>;
+}
+
+export async function downloadJson(data: unknown, filename: string): Promise<void> {
+  const text = JSON.stringify(data, null, 2) + '\n';
+  if (isReviewBuild) {
+    // The review page blocks browser downloads and offers its own save instead.
+    const host = (window as Window & { claude?: ReviewHost }).claude;
+    const downloads = (await host?.use?.('downloads')) ?? null;
+    if (downloads) {
+      await downloads.save({ filename, data: text });
+      return;
+    }
+    if (window.parent !== window) throw new Error('This test page cannot save files here.');
+  }
+  const blob = new Blob([text], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;

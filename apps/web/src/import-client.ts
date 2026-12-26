@@ -1,4 +1,5 @@
 import type { ImportCapabilities, RecipeImportDraft, RecipeImportError } from '@domain/import-types';
+import { isReviewBuild } from './asset-url';
 
 export class RecipeImportRequestError extends Error {
   readonly code: string;
@@ -37,6 +38,7 @@ function requestError(response: Response, body: unknown): RecipeImportRequestErr
 }
 
 export async function getImportCapabilities(signal?: AbortSignal): Promise<ImportCapabilities> {
+  if (isReviewBuild) return { available: false, captions: false, reviewRequired: true, estimatesNutrition: false };
   let response: Response;
   try {
     response = await fetch('/api/import/capabilities', { signal, cache: 'no-store', headers: { Accept: 'application/json' } });

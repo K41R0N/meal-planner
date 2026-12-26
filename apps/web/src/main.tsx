@@ -1,6 +1,8 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
+import { isReviewBuild } from './asset-url';
+import { ConfirmProvider } from './experience/confirm';
 import './styles.css';
 import './import.css';
 
@@ -8,11 +10,13 @@ const element = document.getElementById('root');
 if (!element) throw new Error('Missing app root');
 createRoot(element).render(
   <React.StrictMode>
-    <App />
+    <ConfirmProvider>
+      <App />
+    </ConfirmProvider>
   </React.StrictMode>,
 );
 
-if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+if (import.meta.env.PROD && !isReviewBuild && 'serviceWorker' in navigator) {
   // A full offline book includes 100 thumbnails. Do not let those background
   // downloads compete with the first recipe/seed on a slow initial connection.
   const activateOffline = () => {

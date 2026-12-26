@@ -10,7 +10,7 @@ The ownable motif is a recognizable recipe card with a small card-notch/portion-
 
 ## Four destinations, one loop
 
-Today, My week, Recipe book and Shop are primary. History/goals, settings/backup, source diagnostics, full macro tables and advanced organization are secondary. Today leads with recipe identity and Start cooking / Resume cooking / Have a portion / Choose next meal. Batch planning leads with actual cooking opportunities and desired portions, then explains a small proposal; calendar placement is a supporting view. Shop uses aisle rows and remaining needs. Cooking focuses on the current step and progress.
+Today, My week, Recipe book and Shop are primary. History/goals, settings/backup, source diagnostics, full macro tables and advanced organization are secondary. Today leads with recipe identity and Start cooking / Resume cooking / Have a portion / Choose next meal. Batch planning leads with actual cooking opportunities and desired portions, then explains a small proposal; calendar placement is a supporting view. Shop uses aisle rows and remaining needs. Cooking fills the screen with the current step, its timers and its ingredients, and hides the phone tab bar; Back and Next stay fixed at the bottom. Seasonings without an amount are a cupboard check, not lines to buy.
 
 ## Cross-platform grammar
 
@@ -22,7 +22,7 @@ A plan, a cooking session, available food, bought ingredients and eaten food are
 
 ## Interaction quality
 
-One next action per surface; progressive detail instead of simultaneous forms. Standard controls have hover, focus, active, disabled, loading and error behavior. First-focus skip link, accessible names matching titles, visible focus, readable contrast and 44px touch targets. Motion confirms state in 150–220ms; reduced motion gets the same information immediately. No scroll hijack, gratuitous 3D, autoplay video or animated dashboard entrance. Paginate recipe cards and lazy-load non-leading imagery; do not eagerly render 119 choices or a 119-option log select.
+Labels use kitchen words (servings, portions, left), not planner terms. Messages float over the page, and a logged meal can be undone from its message. Questions are asked in the page, never in a browser prompt. One next action per surface; progressive detail instead of simultaneous forms. Standard controls have hover, focus, active, disabled, loading and error behavior. First-focus skip link, accessible names matching titles, visible focus, readable contrast and 44px touch targets. Motion confirms state in 150–220ms; reduced motion gets the same information immediately. No scroll hijack, gratuitous 3D, autoplay video or animated dashboard entrance. Paginate recipe cards and lazy-load non-leading imagery; do not eagerly render 119 choices or a 119-option log select.
 
 ## Asset and font terms
 

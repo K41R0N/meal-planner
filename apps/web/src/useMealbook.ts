@@ -21,6 +21,7 @@ import { loadState, saveState, downloadJson } from './storage';
 import { localDate, makeId } from './components/shared';
 import { RECIPE_JSON_SIZE_MESSAGE, recipeJsonFileFits } from './import-limits';
 import type { MealbookModel } from './mealbook-contract';
+import { useAsk } from './experience/confirm';
 
 const pages = new Set<MealbookPage>([
   'today',
@@ -31,9 +32,12 @@ const pages = new Set<MealbookPage>([
   'settings',
   'import',
 ]);
+// Some hosts keep #settings for themselves, so the app writes #backup and still reads both.
+const hashFromPage = (page: MealbookPage): string => (page === 'settings' ? 'backup' : page);
 const pageFromHash = (): MealbookPage => {
-  const page = window.location.hash.slice(1) as MealbookPage;
-  return pages.has(page) ? page : 'today';
+  const hash = window.location.hash.slice(1);
+  if (hash === 'backup') return 'settings';
+  return pages.has(hash as MealbookPage) ? (hash as MealbookPage) : 'today';
 };
 
 function sharedSource(): { url: string | null; hasShare: boolean } {
@@ -51,6 +55,7 @@ function sharedSource(): { url: string | null; hasShare: boolean } {
 }
 
 export function useMealbook() {
+  const ask = useAsk();
   const [state, setState] = useState<AppState | null>(null);
   const current = useRef<AppState | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -77,12 +82,15 @@ export function useMealbook() {
   const saveGeneration = useRef(0);
   const restoring = useRef(false);
 
-  const announce = (message: string, isError = false) => {
+  /** One message at a time. Undo is offered only by the message about that log. */
+  const announce = (message: string, isError = false, undo: string | null = null) => {
     setNoticeIsError(isError);
+    setUndoLogId(undo);
     setNotice(message);
   };
   const navigate = (next: MealbookPage) => {
-    if (window.location.hash !== `#${next}`) window.location.hash = next;
+    if (window.location.hash !== `#${hashFromPage(next)}`)
+      window.location.hash = hashFromPage(next);
     else setPage(next);
   };
   // Replay ledger and revision for the shared command boundary. Not part of the
@@ -159,6 +167,8 @@ export function useMealbook() {
     const onHash = () => {
       setPage(pageFromHash());
       setSelectedRecipeId(null);
+      // Leaving is safe: the session keeps its step, checks and timers for Resume cooking.
+      setCookSessionId(null);
     };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
@@ -222,9 +232,9 @@ export function useMealbook() {
 
   useEffect(() => {
     if (!notice) return;
-    const timer = window.setTimeout(() => setNotice(''), undoLogId ? 12000 : 6500);
+    const timer = window.setTimeout(() => setNotice(''), undoLogId || noticeIsError ? 12000 : 6500);
     return () => window.clearTimeout(timer);
-  }, [notice, undoLogId]);
+  }, [notice, noticeIsError, undoLogId]);
 
   const dispatch = (action: MealbookAction): boolean => {
     try {
@@ -235,6 +245,9 @@ export function useMealbook() {
       const experience = value.experience;
       switch (action.type) {
         case 'NAVIGATE':
+          setNotice('');
+          setCookSessionId(null);
+          setSelectedRecipeId(null);
           navigate(action.page);
           return true;
         case 'OPEN_RECIPE':
@@ -281,10 +294,7 @@ export function useMealbook() {
           setCookSessionId(result.sessionId);
           setSelectedIntent('view');
           setSelectedRecipeId(null);
-          if (result.resumed)
-            announce(
-              'Continuing your in-progress batch. Amount, checks, timers and steps are preserved.',
-            );
+          if (result.resumed) announce('Picking up where you left off.');
           return true;
         }
         case 'UPDATE_COOK':
@@ -380,13 +390,11 @@ export function useMealbook() {
           });
           eatingRef.current = null;
           setEating(null);
-          setUndoLogId(request.logId);
-          announce('Portion logged and available food updated.');
+          announce('Portion logged and available food updated.', false, request.logId);
           return true;
         }
         case 'UNDO_LOG': {
           const { result } = run({ type: 'food.undo', logId: action.logId });
-          setUndoLogId(null);
           announce(
             result.linkedToBatch
               ? 'Undone. The log and available portions are restored.'
@@ -425,23 +433,23 @@ export function useMealbook() {
           });
           setSelectedRecipeId(null);
           navigate('week');
-          announce('Your recipe is selected in this week.');
+          announce('Added to your week.');
           return true;
         case 'MAKE_WEEK':
           run({ type: 'week.propose', weekId: makeId('week'), request: action.request });
           navigate('week');
-          announce('Review your batch choices and grocery impact before confirming.');
+          announce('Here is a proposal. Swap anything you do not fancy, then confirm.');
           return true;
         case 'SELECT_WEEK':
           run({ type: 'week.select', weekId: action.weekId });
           return true;
         case 'CONFIRM_WEEK':
           run({ type: 'week.confirm' });
-          announce('Week confirmed. Your grocery list is ready to review.');
+          announce('Week confirmed. Your shopping list is ready.');
           return true;
         case 'REROLL_WEEK':
           run({ type: 'week.reroll' });
-          announce('Fresh choices suggested. Locked and prepared food are unchanged.');
+          announce('New suggestions are in. Kept recipes and ready food did not change.');
           return true;
         case 'LOCK_CHOICE':
           run({ type: 'week.lockChoice', choiceId: action.choiceId, locked: action.locked });
@@ -480,7 +488,7 @@ export function useMealbook() {
           run({ type: 'week.swap', request: preview.request });
           swapRef.current = null;
           setSwapPreview(null);
-          announce('Recipe swapped. Review changed grocery amounts.');
+          announce('Recipe swapped. Your shopping list is updated.');
           return true;
         }
         case 'CANCEL_SWAP':
@@ -499,8 +507,8 @@ export function useMealbook() {
           navigate('shopping');
           announce(
             result.alreadyInWeek
-              ? 'This batch is already in your week. Shopping amounts are unchanged.'
-              : 'This recipe is in your shopping list. No weekly setup needed.',
+              ? 'This recipe is already in your week, so its shopping amounts did not change.'
+              : 'Added to your shopping list.',
           );
           return true;
         }
@@ -524,9 +532,7 @@ export function useMealbook() {
             purchaseName: action.purchaseName,
             prepNote: action.prepNote,
           });
-          announce(
-            'Purchase items matched. Original recipe preparation is preserved; review any added prep time.',
-          );
+          announce('These now show as one item to buy. The recipes themselves did not change.');
           return true;
         case 'SET_AISLE':
           run({ type: 'shop.setAisle', itemKey: action.itemKey, aisle: action.aisle });
@@ -553,22 +559,25 @@ export function useMealbook() {
             servings: action.servings,
             date: action.date,
           });
-          setUndoLogId(result.logId);
-          announce('Actual food logged. No unrelated prepared batch was changed.');
+          announce('Food logged. Your ready food is unchanged.', false, result.logId);
           return true;
         }
         case 'ADD_MANUAL_LOG': {
           const { result } = run({ type: 'log.addManual', entry: action.entry });
           if (result.duplicate) return true;
-          setUndoLogId(action.entry.id);
-          announce('Food logged.');
+          announce('Food logged.', false, action.entry.id);
           return true;
         }
         case 'SET_TARGETS':
           run({ type: 'targets.set', targets: action.targets });
           return true;
         case 'EXPORT_BACKUP':
-          downloadJson(value, `mealbook-backup-${date}.json`);
+          downloadJson(value, `mealbook-backup-${date}.json`).catch((error) =>
+            announce(
+              error instanceof Error ? error.message : 'The backup could not be saved.',
+              true,
+            ),
+          );
           return true;
       }
     } catch (error) {
@@ -593,9 +602,11 @@ export function useMealbook() {
   const restore = async (file: File) => {
     const restored = validateState(await readJson(file));
     if (
-      !window.confirm(
-        'Restore this backup and replace this device’s recipes, weeks, cooked portions, shopping, targets and food history?',
-      )
+      !(await ask({
+        title: 'Restore this backup?',
+        body: 'It replaces the recipes, weeks, ready food, shopping, targets and food history on this device.',
+        confirmLabel: 'Restore and replace',
+      }))
     )
       throw new Error('Restore cancelled.');
     const migrated = food.ensureState(restored);
@@ -629,9 +640,11 @@ export function useMealbook() {
     const overlapping = imported.filter((recipe) => currentIds.has(recipe.id));
     if (
       overlapping.length &&
-      !window.confirm(
-        `${overlapping.length} matching recipe IDs already exist. Overwrite only those book recipes? Prepared-food and historical log snapshots will stay unchanged.`,
-      )
+      !(await ask({
+        title: `Replace ${overlapping.length} recipe${overlapping.length === 1 ? '' : 's'} you already have?`,
+        body: 'The versions in this file replace the ones in your book. Ready food and food history keep the recipe they were made with.',
+        confirmLabel: 'Replace and import',
+      }))
     )
       throw new Error('Import cancelled.');
     run({ type: 'recipe.import', recipes: imported });
