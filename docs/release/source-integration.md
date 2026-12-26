@@ -4,6 +4,8 @@ Updated October 27, 2026. The user explicitly directed: **â€œJust push to mainâ€
 
 Source publication is not a commercial app release. No account, billing, model hosting, deployment-settings change or manual app publication is authorized by this instruction. Preserve remote history and concurrent changes; never force-push.
 
+**December 26, 2026:** the owner separately authorized publishing `main` to the public site ([D019](../decisions/README.md)). The sections below describe the October source integration and the skip marker that later source-only pushes still use.
+
 ## Repository and existing deployment
 
 - Central source: public GitHub repository `K41R0N/meal-planner`.
