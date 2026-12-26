@@ -1,3 +1,4 @@
+import { emptyExperience } from '../packages/meal-domain/src/household';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { batchPlanning } from '../packages/meal-domain/src/batch-planner.ts';
@@ -22,17 +23,17 @@ const recipe = (): Recipe => ({
   ],
   steps: ['Cook the rice.'],
   baseServings: 2,
-  nutrition: emptyNutrition(),
+  nutrition: { ...emptyNutrition(), calories: 500, protein: 40, carbs: 50, fat: 15 },
   reportedNutrition: emptyNutrition(),
-  nutritionBasis: 'not_stated',
+  nutritionBasis: 'per_serving',
   sourceUrl: null,
   sourceName: 'Test kitchen',
   creatorCredit: null,
   viewCount: null,
   viewCountAt: null,
   image: null,
-  prepMinutes: null,
-  cookMinutes: null,
+  prepMinutes: 10,
+  cookMinutes: 15,
   mealPrepRating: null,
   mealPrepNotes: '',
   dataGaps: [],
@@ -41,6 +42,7 @@ const recipe = (): Recipe => ({
 });
 
 const experience = (): ExperienceState => ({
+  ...emptyExperience(),
   version: 1,
   dailyChoices: [],
   sessions: [],

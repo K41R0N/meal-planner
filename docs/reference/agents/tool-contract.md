@@ -1,6 +1,6 @@
 # Proposed Mealbook agent tool contract
 
-This is a **future interface**, not a live endpoint or generated SDK. The [agent architecture](../../architecture/agents/README.md) owns application boundaries and [permissions](../../architecture/agents/permissions-and-trust.md) owns user approvals. These tools must call the same typed command/query handlers as the app, preserving the domain engines in `packages/meal-domain/`. Do not expose the entire browser `MealbookAction` union as a generic remote dispatcher.
+This is the **target interface** for a hosted service. The tools that exist today are in [`packages/mealbook-mcp`](../../../packages/mealbook-mcp/README.md) (D022); they are not hosted. They use plain names such as `plan_week`, apply a change directly through the shared commands, and mark every tool that writes. Source fetching, drafts with evidence, and the prepare, approve and apply steps below are still future work, and the approval steps are needed before other people's books are served. The [agent architecture](../../architecture/agents/README.md) owns application boundaries and [permissions](../../architecture/agents/permissions-and-trust.md) owns user approvals. These tools must call the same typed command/query handlers as the app, preserving the domain engines in `packages/meal-domain/`. Do not expose the entire browser `MealbookAction` union as a generic remote dispatcher.
 
 ## A small initial surface
 

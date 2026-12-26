@@ -1,6 +1,6 @@
 import { ChefHat, X } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
-import type { Recipe } from '@domain/types';
+import type { MealType, Recipe } from '@domain/types';
 import type { MealbookUIProps } from '../mealbook-contract';
 import { AppDialog, LabelledButton } from './controls';
 
@@ -14,7 +14,7 @@ export function StartCookDialog({
 }: {
   recipe: Recipe;
   sourceServings: number;
-  context: { weekId?: string; choiceId?: string };
+  context: { weekId?: string; choiceId?: string; slot?: MealType; ahead?: boolean };
   onClose: () => void;
   dispatch: MealbookUIProps['dispatch'];
 }) {

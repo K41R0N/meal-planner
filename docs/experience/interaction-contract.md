@@ -1,6 +1,19 @@
 # Interaction and state contract
 
-Design proposal only. This records user-facing behavior, not database/API implementation. All new batch/portion states below remain unimplemented until the redesign is approved.
+This records user-facing behavior, not database/API implementation. Where it differs from the December 26, 2026 rules just below, those rules win.
+
+## Household rules (D020, D021)
+
+- Today shows each of the household's meals for that weekday by its time, each with its own recipe, portions and action. A choice for one meal never changes another.
+- "Time to cook" on Today moves suggested meals to recipes that fit. Meals from the confirmed week and meals the person chose stay.
+- Changing portions on the day changes that meal, its batch and its groceries. Other planned meals keep theirs.
+- Prep for today appears at its time with ingredients and method, and does not replace the day's meals. A draft week shows no prep.
+- Moving a meal onto another one makes them trade places. A meal that is kept, cooked or eaten stays where it is.
+- A meal moved to before its food is cooked is marked "Not cooked by then"; it is not blocked.
+- Only complete recipes are planned or suggested. Set-aside recipes stay in the book with the reason: needs details, removed, or uses a never-use food.
+- Food at home is promised to one shopping line at a time and never marks anything bought. A staple is listed apart so it can be checked.
+- Finishing a cook lowers the kitchen list only where amounts can be compared, and names what to check by hand.
+- When several people eat, the dialog asks for the total eaten and for the person's own portion.
 
 ## Launch and daily choice
 

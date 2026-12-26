@@ -6,6 +6,11 @@ export { perServingNutrition, recipeNutrition, createConsumption, sumNutrition }
 export { validateRecipes, validateState, convertImportedRecipe } from './validation';
 export type { DecisionProvider, DecisionSuggestion, DecisionTaxonomy } from './ai';
 export * from './application-contracts';
+export * from './household';
+export { dayPlan, mealsBeforeCooking, weekCalendar } from './day';
+export type { AheadBatch, DayMeal, DayPlan } from './day';
+export { suppliedPrint, upgradeLibrary } from './library';
+export type { SuppliedPrints } from './library';
 export {
   executeCommand,
   createSnapshot,

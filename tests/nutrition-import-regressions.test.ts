@@ -174,11 +174,10 @@ test('backup validation requires valid timestamps and current plan-scoped shoppi
   );
 });
 
-test('the real 119-record bank, including its 100 Louis source entries, still validates', () => {
+test('the supplied bank validates', () => {
   const bank = JSON.parse(readFileSync(new URL('../apps/web/public/data/recipe-bank.json', import.meta.url), 'utf8')) as { recipes: unknown[] };
   const recipes = validateRecipes(bank);
 
-  assert.equal(bank.recipes.length, 119);
-  assert.equal(recipes.length, 119);
-  assert.equal(recipes.filter((recipe) => recipe.id.startsWith('youtube:')).length, 100);
+  assert.equal(bank.recipes.length, 80);
+  assert.equal(recipes.length, 80);
 });

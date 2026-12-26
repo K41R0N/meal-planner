@@ -42,6 +42,7 @@ const item = (patch: Partial<PurchaseItem>): PurchaseItem => ({
   needsReview: true,
   changedFrom: null,
   coverage: null,
+  atHome: null,
   contributions: [],
   intentionIds: [],
   notes: [],

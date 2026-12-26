@@ -1,5 +1,7 @@
 # Visual direction proposal
 
+> Kept as the record of the October work. The current design is in [DESIGN.md](../../DESIGN.md) (D023).
+
 Status: unapproved design work, not a replacement of the app yet. User priority outranks any tool-generated style assignment. Existing product truth is preserved; the old warm-serif skin is not binding after the requested distinct redesign.
 
 ## Design authority and scene

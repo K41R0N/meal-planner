@@ -1,3 +1,4 @@
+import { emptyExperience } from '../packages/meal-domain/src/household';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { purchasePlanning } from '../packages/meal-domain/src/purchase-list.ts';
@@ -46,6 +47,7 @@ const recipe = (id: string, ingredientName = 'Rice', unit: string | null = 'g'):
 });
 
 const exp = (): ExperienceState => ({
+  ...emptyExperience(),
   version: 1,
   dailyChoices: [],
   sessions: [],

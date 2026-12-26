@@ -1,4 +1,5 @@
 import type { AppState, Filters, ManualShoppingItem, Recipe } from '@domain/types';
+import type { DayPlan } from '@domain/day';
 import type {
   BatchWeek,
   CookingSession,
@@ -9,14 +10,14 @@ import type {
   PurchaseList,
   RecipeProfile,
   SwapPreview,
-  TodayContext,
 } from '@domain/experience-types';
 
 export interface MealbookModel {
   state: AppState;
   page: MealbookPage;
   date: string;
-  today: TodayContext;
+  /** Today's meals by time, and any meal prep to cook. */
+  day: DayPlan;
   week: BatchWeek | null;
   shopping: PurchaseList;
   cookSession: CookingSession | null;

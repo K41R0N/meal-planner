@@ -1,5 +1,6 @@
 import { filterRecipes } from './catalog';
 import { isSeasoning } from './seasonings';
+import { peopleAtHome, ratingWeight, recipeMinutes, usableRecipes } from './household';
 import type { BatchPlanningAPI } from './experience-api';
 import type {
   BatchChoice,
@@ -113,32 +114,45 @@ const sourceUnitsFor = (profile: RecipeProfile): number =>
   finitePositive(profile.sourceUnitsPerPortion) ? profile.sourceUnitsPerPortion : 1;
 
 const UNKNOWN_TIME =
-  'Cooking time is unknown. Finish a cook of this recipe or enter its time to fit it into a window; source prep and cook labels are not treated as elapsed time.';
+  'Cooking time is unknown. Finish a cook of this recipe or enter its time to fit it into a window.';
+/** Past this, a cook is taken to run by itself, so the window only has to cover the prep. */
+const UNATTENDED_COOK_MINUTES = 90;
 
 const amount = (value: number): string => String(Number(value.toFixed(2)));
 
 /**
- * Elapsed minutes a batch occupies in a cooking window, or why they are unknown. Windows are filled
- * sequentially, so confirmed elapsed time for this exact amount is enough; time is never scaled.
+ * Minutes a batch occupies in a cooking window, or why they are unknown. Your own timed cook wins,
+ * but only for the amount it was timed at; otherwise the recipe's prep and cook time stand in as an
+ * estimate. Hands-off waiting is not counted, because the window is free for the next batch.
  */
 const windowTiming = (
   profile: RecipeProfile,
   recipe: Recipe,
   sourceServings: number,
-): { minutes: number } | { gap: string } => {
-  if (!finiteNonNegative(profile.elapsedMinutes)) return { gap: UNKNOWN_TIME };
+): { minutes: number; fit: 'confirmed' | 'estimated' } | { gap: string } => {
   const basis = profile.timingSourceServings ?? recipe.baseServings;
+  if (
+    finiteNonNegative(profile.elapsedMinutes) &&
+    finitePositive(basis) &&
+    Math.abs(basis - sourceServings) < epsilon
+  )
+    return { minutes: profile.elapsedMinutes, fit: 'confirmed' };
+  const minutes = recipeMinutes(null, recipe);
+  if (minutes)
+    return {
+      minutes: minutes.prep! + (minutes.cook! > UNATTENDED_COOK_MINUTES ? 0 : minutes.cook!),
+      fit: 'estimated',
+    };
+  if (!finiteNonNegative(profile.elapsedMinutes)) return { gap: UNKNOWN_TIME };
   if (!finitePositive(basis))
     return {
       gap: 'Recipe yield is unknown, so the confirmed time cannot be matched to this batch amount.',
     };
-  if (Math.abs(basis - sourceServings) >= epsilon)
-    return {
-      gap: profile.timingObservedAt
-        ? `Your timed cook was ${amount(basis)} recipe servings; this batch is ${amount(sourceServings)}. Time for a different amount is not assumed.`
-        : 'Quantity differs from the amount the cooking time was confirmed for; confirm the time for this amount before claiming it fits.',
-    };
-  return { minutes: profile.elapsedMinutes };
+  return {
+    gap: profile.timingObservedAt
+      ? `Your timed cook was ${amount(basis)} recipe servings; this batch is ${amount(sourceServings)}. Time for a different amount is not assumed.`
+      : 'Quantity differs from the amount the cooking time was confirmed for; confirm the time for this amount before claiming it fits.',
+  };
 };
 
 const validateRequest = (request: BatchPlanRequest): void => {
@@ -201,15 +215,25 @@ const overlapIngredient = (recipe: Recipe, selected: Recipe[]): string | null =>
   return null;
 };
 
-const weightedPick = (candidates: Recipe[], selected: Recipe[]): Recipe => {
+/** What a dish is called at heart: the last word of its name, so "quiche" for every quiche. */
+const dishWord = (recipe: Recipe): string =>
+  (
+    recipe.name
+      .toLocaleLowerCase()
+      .match(/\p{L}+/gu)
+      ?.at(-1) ?? ''
+  ).replace(/s$/, '');
+
+const weightedPick = (state: AppState, candidates: Recipe[], selected: Recipe[]): Recipe => {
+  const dishes = new Set(selected.map(dishWord));
   const weighted = candidates.map((recipe) => ({
     recipe,
-    // Preferences, not filters: a stated yield makes the shopping amounts scalable.
+    // Preferences, not filters. Your rating scales the whole weight, and a second dish of the
+    // same kind in one week is unlikely.
     weight:
-      1 +
-      (recipe.favorite ? 6 : 0) +
-      (recipe.baseServings !== null ? 6 : 0) +
-      (overlapIngredient(recipe, selected) ? 4 : 0),
+      (3 + (recipe.favorite ? 6 : 0) + (overlapIngredient(recipe, selected) ? 4 : 0)) *
+      ratingWeight(state, recipe.id) *
+      (dishes.has(dishWord(recipe)) ? 0.1 : 1),
   }));
   const total = weighted.reduce((sum, item) => sum + item.weight, 0);
   let cursor = Math.random() * total;
@@ -220,7 +244,25 @@ const weightedPick = (candidates: Recipe[], selected: Recipe[]): Recipe => {
   return weighted.at(-1)!.recipe;
 };
 
+/** Shares recipes out over the requested meals; the scarcest meal is served first. */
+const slotFor = (recipes: Recipe[], slots: MealType[]): Map<string, MealType> => {
+  const result = new Map<string, MealType>();
+  const load = new Map(slots.map((slot) => [slot, 0]));
+  const open = recipes
+    .map((recipe) => ({ recipe, fits: slots.filter((slot) => compatible(recipe, slot)) }))
+    .sort((left, right) => left.fits.length - right.fits.length);
+  for (const { recipe, fits } of open) {
+    const slot = fits.sort((left, right) => load.get(left)! - load.get(right)!)[0];
+    if (!slot) continue;
+    result.set(recipe.id, slot);
+    load.set(slot, load.get(slot)! + 1);
+  }
+  return result;
+};
+
 const chooseRecipes = (
+  state: AppState,
+  slots: MealType[],
   candidates: Recipe[],
   count: number,
   protectedIds = new Set<string>(),
@@ -245,7 +287,15 @@ const chooseRecipes = (
       throw new Error(
         `Need exactly ${count} eligible recipes, but the available pool is too small.`,
       );
-    const picked = weightedPick(remaining, selected);
+    // Every requested meal gets its share: without this, two meals a day could draw five
+    // lunches and no breakfast.
+    const placed = [...slotFor(selected, slots).values()];
+    const needs = slots
+      .map((slot) => ({ slot, load: placed.filter((item) => item === slot).length }))
+      .sort((left, right) => left.load - right.load)
+      .map(({ slot }) => remaining.filter((recipe) => compatible(recipe, slot)))
+      .find((pool) => pool.length > 0);
+    const picked = weightedPick(state, needs ?? remaining, selected);
     selected.push(picked);
     remaining.splice(remaining.indexOf(picked), 1);
   }
@@ -257,6 +307,14 @@ const distribute = (total: number, count: number): number[] => {
   const base = Math.floor(total / count);
   const remainder = total - base * count;
   return Array.from({ length: count }, (_, index) => base + (index >= count - remainder ? 1 : 0));
+};
+
+/** Shares portions in whole meals for everyone at the table when the numbers allow it. */
+const distributeMeals = (total: number, count: number, people: number): number[] => {
+  const meals = total / people;
+  return Number.isInteger(meals) && meals >= count
+    ? distribute(meals, count).map((value) => value * people)
+    : distribute(total, count);
 };
 
 const availableUnits = (state: AppState, batch: PreparedBatch): number => {
@@ -449,9 +507,14 @@ const apportionReadyPortions = (
     0,
   );
   const targetTotal = [...portions.values()].reduce((sum, value) => sum + value, 0);
-  const freshDistribution = distribute(Math.max(0, targetTotal - readyTotal), freshRecipes.length);
+  // Each keeps its own share; only what the ready dishes leave open is spread over the rest.
+  const missing = freshRecipes.map(
+    (recipe) => (portions.get(recipe.id) ?? 0) - allocations.get(recipe.id)!.portions,
+  );
+  const open = targetTotal - readyTotal - missing.reduce((sum, value) => sum + value, 0);
+  const extra = distribute(Math.max(0, open), Math.max(1, freshRecipes.length));
   for (const [index, recipe] of freshRecipes.entries())
-    allocations.get(recipe.id)!.freshPortions = freshDistribution[index];
+    allocations.get(recipe.id)!.freshPortions = missing[index] + extra[index];
   return allocations;
 };
 
@@ -488,11 +551,15 @@ const assignWindows = (
 ): Map<string, AssignedWindow> | null => {
   const remaining = new Map(windows.map((window) => [window.id, window.availableMinutes]));
   const result = new Map<string, AssignedWindow>();
-  const sorted = [...plans].sort(
-    (left, right) =>
-      (profileFor(state, right.recipe.id).elapsedMinutes ?? -1) -
-      (profileFor(state, left.recipe.id).elapsedMinutes ?? -1),
-  );
+  const lengthOf = (plan: PlannedRecipe): number => {
+    const timing = windowTiming(
+      profileFor(state, plan.recipe.id),
+      plan.recipe,
+      plan.sourceServings,
+    );
+    return 'gap' in timing ? -1 : timing.minutes;
+  };
+  const sorted = [...plans].sort((left, right) => lengthOf(right) - lengthOf(left));
   for (const plan of sorted) {
     if (plan.existing) {
       result.set(plan.recipe.id, { windowId: null, timingFit: 'unknown' });
@@ -511,8 +578,11 @@ const assignWindows = (
     const duration = timing.minutes;
     const fitting = windows
       .filter((window) => (remaining.get(window.id) ?? 0) >= duration)
+      // Earliest first, so food is ready before the days it is planned for.
       .sort(
-        (left, right) => remaining.get(left.id)! - duration - (remaining.get(right.id)! - duration),
+        (left, right) =>
+          `${left.date}${left.startTime}`.localeCompare(`${right.date}${right.startTime}`) ||
+          remaining.get(left.id)! - remaining.get(right.id)!,
       );
     if (fitting.length === 0) {
       if (strict) return null;
@@ -525,7 +595,7 @@ const assignWindows = (
     }
     const window = fitting[0];
     remaining.set(window.id, remaining.get(window.id)! - duration);
-    result.set(plan.recipe.id, { windowId: window.id, timingFit: 'confirmed' });
+    result.set(plan.recipe.id, { windowId: window.id, timingFit: timing.fit });
   }
   return result;
 };
@@ -558,7 +628,14 @@ const chooseScheduledRecipes = (
   const attempts = Math.max(20, Math.min(300, candidates.length * 20));
   let strictNeedsTiming = false;
   for (let attempt = 0; attempt < attempts; attempt += 1) {
-    const recipes = chooseRecipes(candidates, count, protectedIds, preferredIds);
+    const recipes = chooseRecipes(
+      state,
+      request.slots,
+      candidates,
+      count,
+      protectedIds,
+      preferredIds,
+    );
     const portions = portionsFor(recipes);
     const plans = plannedRecipes(state, recipes, portions, request);
     if (request.strictTiming) {
@@ -592,16 +669,65 @@ const chooseScheduledRecipes = (
 interface SlotTarget {
   date: string;
   slot: MealType;
+  /** When this household eats it, or null for a meal without a set time. */
+  startTime: string | null;
   key: string;
 }
 interface AllocationSpec {
   choiceId: string;
   recipe: Recipe;
   portions: number;
+  /** The meal it was chosen for; it fills that one before helping out at another. */
+  home?: MealType;
+  /** The window it is cooked in; it is never planned for a meal before that has ended. */
+  cookedIn?: CookingWindow;
 }
+
+const minutesOf = (time: string): number => {
+  const [hour, minute] = time.split(':').map(Number);
+  return hour * 60 + minute;
+};
+/** Whether food cooked in this window is there for a meal. */
+export const cookedBefore = (
+  window: CookingWindow,
+  meal: { date: string; startTime: string | null },
+): boolean =>
+  meal.date > window.date ||
+  (meal.date === window.date &&
+    (meal.startTime === null ||
+      minutesOf(meal.startTime) >= minutesOf(window.startTime) + window.availableMinutes));
+
+const canServe = (spec: AllocationSpec, target: SlotTarget): boolean =>
+  compatible(spec.recipe, target.slot) && (!spec.cookedIn || cookedBefore(spec.cookedIn, target));
+
+/** Meals the household skips on some weekdays; a meal it has no time for at all is never skipped. */
+const mealsNotEaten = (state: AppState, dates: string[], slots: MealType[]): string[] =>
+  slots.flatMap((slot) => {
+    const time = state.experience?.household.mealTimes.find((item) => item.slot === slot);
+    return time
+      ? dates
+          .filter((date) => !time.weekdays.includes(new Date(`${date}T12:00:00`).getDay()))
+          .map((date) => `${date}|${slot}`)
+      : [];
+  });
+/** How many times each meal is eaten in the requested days. */
+export const mealsPerSlot = (
+  state: AppState,
+  request: Pick<BatchPlanRequest, 'weekStart' | 'days' | 'slots'>,
+): Map<MealType, number> => {
+  const dates = datesFor(request.weekStart, request.days);
+  const skipped = mealsNotEaten(state, dates, request.slots);
+  return new Map(
+    request.slots.map((slot) => [
+      slot,
+      dates.length - skipped.filter((key) => key.endsWith(`|${slot}`)).length,
+    ]),
+  );
+};
 
 /** One use consumes at most the number of people and no two uses claim one date-slot. */
 const allocateUses = (
+  state: AppState,
   specs: AllocationSpec[],
   dates: string[],
   slots: MealType[],
@@ -610,24 +736,34 @@ const allocateUses = (
   usedIds: Set<string>,
 ): Map<string, BatchUse[]> => {
   const targets = dates
-    .flatMap((date) => slots.map((slot) => ({ date, slot, key: `${date}|${slot}` })))
+    .flatMap((date) =>
+      slots.map((slot) => ({
+        date,
+        slot,
+        startTime:
+          state.experience?.household.mealTimes.find((item) => item.slot === slot)?.startTime ??
+          null,
+        key: `${date}|${slot}`,
+      })),
+    )
     .filter((target) => !occupied.has(target.key));
   const remaining = new Map(specs.map((spec) => [spec.choiceId, Math.max(0, spec.portions)]));
   const result = new Map(specs.map((spec) => [spec.choiceId, [] as BatchUse[]]));
+  let anyMeal = false;
   while (targets.length > 0) {
     const active = specs
       .filter((spec) => (remaining.get(spec.choiceId) ?? 0) > epsilon)
       .sort((left, right) => {
-        const leftOptions = targets.filter((target) => compatible(left.recipe, target.slot)).length;
-        const rightOptions = targets.filter((target) =>
-          compatible(right.recipe, target.slot),
-        ).length;
+        const leftOptions = targets.filter((target) => canServe(left, target)).length;
+        const rightOptions = targets.filter((target) => canServe(right, target)).length;
         return leftOptions - rightOptions || left.choiceId.localeCompare(right.choiceId);
       });
     if (active.length === 0) break;
     let assigned = false;
     for (const spec of active) {
-      const targetIndex = targets.findIndex((target) => compatible(spec.recipe, target.slot));
+      const targetIndex = targets.findIndex(
+        (target) => canServe(spec, target) && (anyMeal || !spec.home || target.slot === spec.home),
+      );
       if (targetIndex < 0) continue;
       const left = remaining.get(spec.choiceId)!;
       const portions = Math.min(left, people);
@@ -646,7 +782,10 @@ const allocateUses = (
       remaining.set(spec.choiceId, left - portions);
       assigned = true;
     }
-    if (!assigned) break;
+    if (!assigned) {
+      if (anyMeal) break;
+      anyMeal = true;
+    }
   }
   return result;
 };
@@ -675,6 +814,7 @@ const makeDraftChoices = (
 ): { choices: BatchChoice[]; uses: BatchUse[] } => {
   const choices: BatchChoice[] = [];
   const specs: AllocationSpec[] = [];
+  const homes = slotFor(recipes, request.slots);
   const readyAllocations = apportionReadyPortions(state, recipes, portionsByRecipe, request);
   for (const recipe of recipes) {
     const profile = profileFor(state, recipe.id);
@@ -694,7 +834,10 @@ const makeDraftChoices = (
     ): void => {
       const id = generatedId('choice', usedIds);
       choices.push({ id, recipeId: recipe.id, locked: false, ...choice });
-      if (scheduled > epsilon) specs.push({ choiceId: id, recipe, portions: scheduled });
+      const cookedIn = request.windows.find((window) => window.id === choice.windowId);
+      const home = homes.get(recipe.id);
+      if (scheduled > epsilon)
+        specs.push({ choiceId: id, recipe, portions: scheduled, home, cookedIn });
     };
 
     if (ready && readyPortions > epsilon) {
@@ -800,14 +943,53 @@ const makeDraftChoices = (
       freshPortions,
     );
   }
-  const allocated = allocateUses(
-    specs,
-    datesFor(request.weekStart, request.days),
-    request.slots,
-    request.people,
-    occupiedTargets,
-    usedIds,
-  );
+  const dates = datesFor(request.weekStart, request.days);
+  for (const key of mealsNotEaten(state, dates, request.slots)) occupiedTargets.add(key);
+  const allocate = () => {
+    const occupied = new Set(occupiedTargets);
+    const uses = allocateUses(
+      state,
+      specs,
+      dates,
+      request.slots,
+      request.people,
+      occupied,
+      new Set(usedIds),
+    );
+    return { occupied, uses };
+  };
+  let { occupied, uses: allocated } = allocate();
+  // A meal earlier than any prep, such as breakfast on the prep day, has to be cooked fresh: the
+  // quickest recipe with portions to spare is made that day instead of in its window.
+  while (!request.strictTiming) {
+    const gaps = request.slots.filter((slot) =>
+      dates.some((date) => !occupied.has(`${date}|${slot}`)),
+    );
+    const [fresh] = specs
+      .filter(
+        (spec) =>
+          spec.cookedIn &&
+          gaps.some((slot) => compatible(spec.recipe, slot)) &&
+          spec.portions - totalUses(allocated.get(spec.choiceId) ?? []) > epsilon,
+      )
+      .sort(
+        (left, right) =>
+          (recipeMinutes(state, left.recipe)?.total ?? Infinity) -
+          (recipeMinutes(state, right.recipe)?.total ?? Infinity),
+      );
+    if (!fresh) break;
+    fresh.cookedIn = undefined;
+    const choice = choices.find((item) => item.id === fresh.choiceId)!;
+    choice.windowId = null;
+    choice.timingFit = 'unknown';
+    choice.explanations = addUnique(
+      choice.explanations,
+      'Cooked on the day, because its first meal comes before your cooking time.',
+    );
+    ({ occupied, uses: allocated } = allocate());
+  }
+  for (const key of occupied) occupiedTargets.add(key);
+  for (const use of [...allocated.values()].flat()) usedIds.add(use.id);
   for (const choice of choices) allocationNote(choice, totalUses(allocated.get(choice.id) ?? []));
   return { choices, uses: choices.flatMap((choice) => allocated.get(choice.id) ?? []) };
 };
@@ -836,7 +1018,13 @@ const preparedOrCookingChoice = (
   return (
     experience.batches.some((batch) => batch.weekId === week.id && hasDailyUse(batch.choiceId)) ||
     experience.sessions.some(
-      (session) => session.weekId === week.id && hasDailyUse(session.choiceId),
+      (session) =>
+        session.weekId === week.id &&
+        (hasDailyUse(session.choiceId) ||
+          // Cooked ahead: the session belongs to the week, not to one of today's meals.
+          (session.choiceId === null &&
+            session.finishedAt === null &&
+            session.recipeId === choice.recipeId)),
     )
   );
 };
@@ -891,7 +1079,7 @@ const sequentialTiming = (
       return choice;
     }
     consumed.set(choice.windowId, used + required);
-    choice.timingFit = 'confirmed';
+    choice.timingFit = timing.fit;
     return choice;
   });
 };
@@ -912,20 +1100,40 @@ const assertUseSlot = (recipe: Recipe, slot: MealType): void => {
     throw new Error(`${recipe.name} is not saved for the ${slot} role.`);
 };
 
-const portionsForRequest =
-  (request: BatchPlanRequest) =>
-  (recipes: Recipe[]): Map<string, number> =>
-    new Map(
-      recipes.map((recipe, index) => [
-        recipe.id,
-        distribute(request.targetPortions, recipes.length)[index],
-      ]),
-    );
+/** Splits portions evenly over the requested meals first, then over the recipes for each meal. */
+const portionsBySlot = (
+  recipes: Recipe[],
+  total: number,
+  slots: MealType[],
+  people: number,
+  meals: Map<MealType, number>,
+): Map<string, number> => {
+  const assigned = slotFor(recipes, slots);
+  const eaten = slots.filter((slot) => recipes.some((recipe) => assigned.get(recipe.id) === slot));
+  const groups = eaten.map((slot) => recipes.filter((recipe) => assigned.get(recipe.id) === slot));
+  // Enough for every meal: each one gets exactly what it needs, even if it skips some days.
+  const needs = eaten.map((slot) => (meals.get(slot) ?? 0) * people);
+  const shares =
+    needs.reduce((sum, need) => sum + need, 0) === total
+      ? needs
+      : distributeMeals(total, groups.length, people);
+  // Too few whole portions for a meal's recipes: share the total evenly instead.
+  if (Number.isInteger(total) && groups.some((group, index) => shares[index] < group.length)) {
+    const even = distribute(total, recipes.length);
+    return new Map(recipes.map((recipe, index) => [recipe.id, even[index]]));
+  }
+  return new Map(
+    groups.flatMap((group, index) => {
+      const portions = distributeMeals(shares[index], group.length, people);
+      return group.map((recipe, position): [string, number] => [recipe.id, portions[position]]);
+    }),
+  );
+};
 
 const proposeWeek = (state: AppState, request: BatchPlanRequest, id: string): BatchWeek => {
   validateRequest(request);
   if (!id.trim()) throw new Error('A saved draft needs an ID.');
-  const filtered = filterRecipes(state.recipes, request.filters);
+  const filtered = filterRecipes(usableRecipes(state), request.filters, state);
   const candidates = filtered.filter((recipe) =>
     request.slots.some((slot) => compatible(recipe, slot)),
   );
@@ -939,7 +1147,14 @@ const proposeWeek = (state: AppState, request: BatchPlanRequest, id: string): Ba
     request.distinctRecipes,
     state,
     request,
-    portionsForRequest(request),
+    (chosen) =>
+      portionsBySlot(
+        chosen,
+        request.targetPortions,
+        request.slots,
+        request.people,
+        mealsPerSlot(state, request),
+      ),
   );
   const draft = makeDraftChoices(state, request, recipes, assignments, new Set<string>(), portions);
   return {
@@ -972,8 +1187,8 @@ const rerollWeek = (state: AppState, week: BatchWeek, request: BatchPlanRequest)
     (choice) => choice.locked || preparedOrCookingChoice(state, week, choice),
   );
   const protectedIds = new Set(protectedChoices.map((choice) => choice.recipeId));
-  const filtered = filterRecipes(state.recipes, rerollRequest.filters).filter((recipe) =>
-    rerollRequest.slots.some((slot) => compatible(recipe, slot)),
+  const filtered = filterRecipes(usableRecipes(state), rerollRequest.filters, state).filter(
+    (recipe) => rerollRequest.slots.some((slot) => compatible(recipe, slot)),
   );
   const protectedRecipes = [...protectedIds].map((recipeId) => recipeById(state, recipeId));
   const candidates = [
@@ -997,14 +1212,17 @@ const rerollWeek = (state: AppState, week: BatchWeek, request: BatchPlanRequest)
   }
   const plannedForReroll = (recipes: Recipe[]): Map<string, number> => {
     const newRecipes = recipes.filter((recipe) => !protectedIds.has(recipe.id));
-    const distribution = distribute(remainingPortions, Math.max(1, newRecipes.length));
+    const fresh = portionsBySlot(
+      newRecipes,
+      remainingPortions,
+      rerollRequest.slots,
+      rerollRequest.people,
+      mealsPerSlot(state, rerollRequest),
+    );
     return new Map(
       recipes.map((recipe) => {
         const retained = protectedChoices.find((choice) => choice.recipeId === recipe.id);
-        return [
-          recipe.id,
-          retained?.portions ?? distribution[newRecipes.findIndex((item) => item.id === recipe.id)],
-        ];
+        return [recipe.id, retained?.portions ?? fresh.get(recipe.id) ?? 0];
       }),
     );
   };
@@ -1070,6 +1288,7 @@ const reallocateChoiceUses = (
   ]);
   const allocation =
     allocateUses(
+      state,
       [
         {
           choiceId: choice.id,
@@ -1136,16 +1355,117 @@ const changeUse = (
   const slot = patch.slot ?? target.slot;
   assertWeekRange(week, date);
   assertUseSlot(recipe, slot);
-  if (week.uses.some((use) => use.id !== target.id && use.date === date && use.slot === slot))
-    throw new Error('Another planned meal already uses that date and slot.');
+  const moved = date !== target.date || slot !== target.slot;
+  // A meal dropped on another one trades places with it, when that one is free to move too.
+  const other = moved
+    ? week.uses.find((use) => use.id !== target.id && use.date === date && use.slot === slot)
+    : undefined;
+  if (other) {
+    const otherChoice = week.choices.find((item) => item.id === other.choiceId);
+    if (other.locked || otherChoice?.locked || useIsProtected(state, other))
+      throw new Error(
+        'The meal already there is kept, cooked or eaten, so it cannot trade places.',
+      );
+    if (otherChoice) assertUseSlot(recipeById(state, otherChoice.recipeId), target.slot);
+  }
   return {
     ...week,
     choices: week.choices.map(copyChoice),
     uses: week.uses.map((use) =>
       use.id === useId
         ? { ...use, date, slot, ...(patch.skipped === undefined ? {} : { skipped: patch.skipped }) }
-        : copyUse(use),
+        : use.id === other?.id
+          ? { ...use, date: target.date, slot: target.slot }
+          : copyUse(use),
     ),
+  };
+};
+
+const changeUsePortions = (
+  state: AppState,
+  week: BatchWeek,
+  useId: string,
+  portions: number,
+): BatchWeek => {
+  if (!finitePositive(portions) || portions > 50)
+    throw new Error('Portions must be between a part of one and 50.');
+  const use = week.uses.find((item) => item.id === useId);
+  const target = week.choices.find((item) => item.id === use?.choiceId);
+  if (!use || !target) throw new Error('That planned meal no longer exists.');
+  if (state.logs.some((log) => log.useId === use.id))
+    throw new Error('This meal is already logged.');
+  const cooked = preparedOrCookingChoice(state, week, target);
+  const total = Math.max(portions, target.portions + portions - use.portions);
+  return {
+    ...week,
+    // Food that is cooked or cooking keeps its real size; only the plan for it changes.
+    choices: sequentialTiming(
+      state,
+      week.choices.map((choice) =>
+        choice.id !== target.id || cooked
+          ? copyChoice(choice)
+          : {
+              ...copyChoice(choice),
+              portions: total,
+              sourceServings: total * choice.sourceUnitsPerPortion,
+            },
+      ),
+      week.windows,
+    ),
+    uses: week.uses.map((item) => (item.id === use.id ? { ...item, portions } : copyUse(item))),
+  };
+};
+
+const assignWindow = (
+  state: AppState,
+  week: BatchWeek,
+  choiceId: string,
+  windowId: string | null,
+): BatchWeek => {
+  const target = week.choices.find((choice) => choice.id === choiceId);
+  if (!target) throw new Error('That batch choice no longer exists.');
+  if (preparedOrCookingChoice(state, week, target))
+    throw new Error('This batch is already cooked or cooking.');
+  if (windowId !== null && !week.windows.some((window) => window.id === windowId))
+    throw new Error('That cooking window no longer exists.');
+  return {
+    ...week,
+    choices: sequentialTiming(
+      state,
+      week.choices.map((choice) =>
+        choice.id === choiceId ? { ...copyChoice(choice), windowId } : copyChoice(choice),
+      ),
+      week.windows,
+    ),
+    uses: week.uses.map(copyUse),
+  };
+};
+
+const addWindow = (state: AppState, week: BatchWeek, window: CookingWindow): BatchWeek => {
+  if (!window.id.trim() || week.windows.some((item) => item.id === window.id))
+    throw new Error('Cooking windows need unique IDs.');
+  // The same date, time and length rules as moving one.
+  const added = { ...week, windows: [...week.windows, copyWindow(window)] };
+  return moveWindow(state, added, window.id, window);
+};
+
+const removeWindow = (state: AppState, week: BatchWeek, windowId: string): BatchWeek => {
+  if (!week.windows.some((window) => window.id === windowId))
+    throw new Error('That cooking window no longer exists.');
+  const windows = week.windows.filter((window) => window.id !== windowId).map(copyWindow);
+  return {
+    ...week,
+    windows,
+    choices: sequentialTiming(
+      state,
+      week.choices.map((choice) =>
+        choice.windowId === windowId
+          ? { ...copyChoice(choice), windowId: null }
+          : copyChoice(choice),
+      ),
+      windows,
+    ),
+    uses: week.uses.map(copyUse),
   };
 };
 
@@ -1163,7 +1483,14 @@ const moveWindow = (
   if (!finitePositive(patch.availableMinutes))
     throw new Error('Cooking window needs positive available minutes.');
   const windows = week.windows.map((window) =>
-    window.id === windowId ? { ...window, ...patch } : copyWindow(window),
+    window.id === windowId
+      ? {
+          id: window.id,
+          date: patch.date,
+          startTime: patch.startTime,
+          availableMinutes: patch.availableMinutes,
+        }
+      : copyWindow(window),
   );
   return {
     ...week,
@@ -1241,7 +1568,7 @@ const swap = (state: AppState, week: BatchWeek, request: SwapRequest): BatchWeek
   const activeFilters = state.experience?.lastPlanRequest?.filters;
   const outsideSavedFilters =
     activeFilters !== null && activeFilters !== undefined
-      ? filterRecipes([replacement], activeFilters).length === 0
+      ? filterRecipes([replacement], activeFilters, state).length === 0
       : false;
   const usedIds = new Set([
     ...week.choices.map((choice) => choice.id),
@@ -1353,10 +1680,11 @@ const addRecipe = (
     const choice = createChoice(generatedId('choice', usedIds));
     const allocated =
       allocateUses(
+        state,
         [{ choiceId: choice.id, recipe, portions }],
         datesFor(date, 7),
         [slot],
-        1,
+        peopleAtHome(state),
         new Set(),
         usedIds,
       ).get(choice.id) ?? [];
@@ -1366,7 +1694,7 @@ const addRecipe = (
       label: `Draft for ${date}`,
       weekStart: date,
       days: 7,
-      people: 1,
+      people: peopleAtHome(state),
       slots: [slot],
       windows: [],
       choices: [choice],
@@ -1384,6 +1712,7 @@ const addRecipe = (
   const occupied = new Set(week.uses.map((use) => `${use.date}|${use.slot}`));
   const allocated =
     allocateUses(
+      state,
       [{ choiceId: choice.id, recipe, portions }],
       datesFor(week.weekStart, week.days),
       week.slots,
@@ -1404,6 +1733,10 @@ export const batchPlanning: BatchPlanningAPI = {
   rerollWeek,
   changePortions,
   changeUse,
+  changeUsePortions,
+  assignWindow,
+  addWindow,
+  removeWindow,
   moveWindow,
   swap,
   addRecipe,

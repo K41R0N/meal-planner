@@ -4,7 +4,7 @@
 
 Meal Planner has two deliberately separate ingestion paths:
 
-1. **The checked-in seed** at `apps/web/public/data/recipe-bank.json` is a 119-record, offline application input. It contains 100 `youtube:` records and 19 `legacy:` records (16 original recipes and 3 condiments).
+1. **The checked-in seed** at `apps/web/public/data/recipe-bank.json` is an 80-record, offline application input, completed by [recipe completion](../../tools/recipe-completion/README.md) from the 119 first collected. It contains 100 `youtube:` records and 19 `legacy:` records (16 original recipes and 3 condiments).
 2. **The interactive import service** is an optional server feature that turns one supplied YouTube URL or pasted source text into a **review draft**. It never saves a recipe by itself.
 
 This document records how the historical source bank was selected, how the live single-video import works, and how to use the portable metadata collector/exporter without treating either as a live popularity service. It does not add a bulk extraction workflow or a new app feature.
@@ -104,7 +104,7 @@ For each attempted ID, the tool writes selected metadata and records `ok`, `fail
 
 The collector captures a new snapshot if it succeeds. It cannot, by itself, establish the historical 242-video coverage, written-recipe qualification, or top-100 selection. Those steps require a complete, dated catalog, a separately documented eligibility review, and an explicit result statement.
 
-## Portable 119-bank export
+## Portable bank export
 
 `tools/recipe-import/export_bank.py` reads a bank JSON file and uses only the Python standard library to emit a self-contained JSON export, three readable CSV tables, SQLite, a README, and a deterministic summary. It makes no network request and does not need model credentials.
 
@@ -113,7 +113,7 @@ Validate the checked-in seed without writing output:
 ```sh
 python3 tools/recipe-import/export_bank.py \
   --input apps/web/public/data/recipe-bank.json \
-  --expected-count 119 \
+  --expected-count 80 \
   --validate
 ```
 
@@ -123,7 +123,7 @@ Create an export outside the repository working tree:
 python3 tools/recipe-import/export_bank.py \
   --input apps/web/public/data/recipe-bank.json \
   --output-dir /tmp/mealbook-bank-export \
-  --expected-count 119
+  --expected-count 80
 ```
 
 The export preserves ingredient `quantity` as `null` where unknown, source wording, reported and normalized macros separately, `nutritionBasis`, evidence, quality gaps, user-rating placeholders, source URLs/credits, historical view snapshot fields, and original-record null provenance. CSV blanks represent JSON/SQLite nulls; use the JSON or SQLite output whenever that distinction is material.

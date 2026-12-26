@@ -43,13 +43,13 @@ Validate and export an existing Mealbook bank with no network access:
 ```sh
 python3 tools/recipe-import/export_bank.py \
   --input apps/web/public/data/recipe-bank.json \
-  --expected-count 119 \
+  --expected-count 80 \
   --validate
 
 python3 tools/recipe-import/export_bank.py \
   --input apps/web/public/data/recipe-bank.json \
   --output-dir /tmp/mealbook-bank-export \
-  --expected-count 119
+  --expected-count 80
 ```
 
 The validation command is read-only. An export creates the following deterministic files in the requested output directory:

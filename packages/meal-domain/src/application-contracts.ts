@@ -1,8 +1,19 @@
-import type { AppState, ConsumptionEntry, MealType, Nutrition, Recipe } from './types';
+import type {
+  AppState,
+  ConsumptionEntry,
+  MealType,
+  Nutrition,
+  Recipe,
+  TimeFilter,
+} from './types';
 import type {
   BatchPlanRequest,
   CookingSession,
   FoodStorage,
+  Household,
+  IngredientRule,
+  KitchenItem,
+  RecipeFrequency,
   RecipeProfile,
   SwapRequest,
 } from './experience-types';
@@ -14,8 +25,36 @@ import type {
  */
 export type ApplicationCommand =
   | { type: 'today.setSlot'; slot: MealType }
-  | { type: 'today.choose'; recipeId: string; batchId?: string; useId?: string }
-  | { type: 'today.next' }
+  /** `slot` names the meal; left out, the meal in focus on Today is meant. */
+  | {
+      type: 'today.choose';
+      recipeId: string;
+      batchId?: string;
+      useId?: string;
+      slot?: MealType;
+    }
+  | { type: 'today.next'; slot?: MealType; time?: TimeFilter }
+  /** Portions for one of today's meals. A planned batch grows or shrinks with it. */
+  | { type: 'today.setPortions'; slot: MealType; portions: number }
+  | { type: 'household.set'; household: Household }
+  | {
+      type: 'ingredients.setRule';
+      ruleId: string;
+      name: string;
+      rule: IngredientRule['rule'];
+    }
+  | { type: 'ingredients.removeRule'; ruleId: string }
+  /** Adds or replaces items by ID, so one photo or one shop can be recorded in a single change. */
+  | { type: 'kitchen.save'; items: Array<Omit<KitchenItem, 'updatedAt'>> }
+  | { type: 'kitchen.remove'; itemIds: string[] }
+  /** Takes a cooked batch's ingredients off the kitchen list where the units can be compared. */
+  | { type: 'kitchen.useForBatch'; batchId: string }
+  | {
+      type: 'recipe.rate';
+      recipeId: string;
+      stars: number | null;
+      frequency: RecipeFrequency;
+    }
   | {
       type: 'cook.start';
       sessionId: string;
@@ -27,6 +66,9 @@ export type ApplicationCommand =
       /** Cook an extra batch outside the week; needs `intentId` for its shopping intent. */
       extraBatch?: boolean;
       intentId?: string;
+      slot?: MealType;
+      /** Cooking ahead: today's own meal stays as it is while this batch cooks. */
+      ahead?: boolean;
     }
   | {
       type: 'cook.update';
@@ -52,9 +94,13 @@ export type ApplicationCommand =
       type: 'food.consume';
       logId: string;
       batchId: string;
+      /** Everything eaten from the batch, by everyone. */
       units: number;
+      /** The part that goes in your own food log; all of it when left out. */
+      yours?: number;
       date: string;
       useId?: string | null;
+      slot?: MealType;
     }
   | { type: 'food.undo'; logId: string }
   | { type: 'recipe.add'; recipe: Recipe }
@@ -78,6 +124,16 @@ export type ApplicationCommand =
   | { type: 'week.changePortions'; choiceId: string; portions: number }
   | { type: 'week.moveUse'; useId: string; date: string; slot: MealType }
   | { type: 'week.skipUse'; useId: string; skipped: boolean }
+  /** Puts a batch into a cooking window, or takes it out with `null`. */
+  | { type: 'week.assignWindow'; choiceId: string; windowId: string | null }
+  | {
+      type: 'week.addWindow';
+      windowId: string;
+      date: string;
+      startTime: string;
+      availableMinutes: number;
+    }
+  | { type: 'week.removeWindow'; windowId: string }
   | {
       type: 'week.moveWindow';
       windowId: string;
@@ -127,6 +183,8 @@ export interface CommandResults {
   'food.undo': { logId: string; linkedToBatch: boolean };
   'recipe.update': { nutritionReset: boolean };
   'recipe.import': { added: number; replaced: number };
+  'kitchen.save': { added: number; updated: number };
+  'kitchen.useForBatch': { used: string[]; check: string[] };
   'week.addRecipe': { weekId: string };
   'week.propose': { weekId: string };
   'shop.addRecipe': { alreadyInWeek: boolean };

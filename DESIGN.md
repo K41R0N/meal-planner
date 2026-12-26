@@ -1,31 +1,45 @@
 # Mealbook design system
 
-Approved by the user on 26 October 2026 at 22:04. The app is a Today-first, batch-first personal recipe book. This is the cross-platform web/PWA design now and the later Android client's visual/interaction foundation. It replaces the previous cream/serif prototype style; the old brief is retained in docs/experience/previous-design.md.
+Updated December 26, 2026 (D023), at the owner's request to rework the core design. It replaces the Atlantic, oyster and citrus card system approved on October 26. This is the web design now and the starting point for a later Android client.
 
 ## Identity and hierarchy
 
-The design is an Atlantic/oyster/citrus food-card system. Deep Atlantic (#16425a) carries structure and selected navigation; oyster (#f2f7f7) separates surfaces; white is the reading space; citrus (#f4b743) identifies the single primary action. Text uses readable Atlantic and muted #5b7483, never washed-out gray. Source labels stay quiet but available. General Sans is the workhorse family, with system sans fallback and tabular numeric amounts.
+The day is the design. Clock times lead each meal, and color says what kind of thing a block is, the same way on Today and in the week calendar.
 
-The ownable motif is a recognizable recipe card with a small card-notch/portion-state band. The same identity and action vocabulary carry into Today, the week and cooking; it is not a decorative flip mechanism. The wordmark pairs compact letterforms with an independent paired-card mark, not purchased Pip Decks artwork. Generated concept covers are labeled illustrative; actual YouTube artwork is identified as a video thumbnail; other recipes use an honest typographic/icon fallback.
+| Role | Token | Use |
+|---|---|---|
+| Ground | `--mb-ground` #ffffff | Page and dialogs |
+| Structure | `--mb-aubergine` #4a1942, `--mb-ink` #2a1226 | Desktop rail, messages, text, chosen options |
+| Meals | `--mb-butter` #ffd95a, `--mb-butter-soft` #fff1bd | Page band, calendar meals, today's meals |
+| Meal prep | `--mb-prep` #ecd6e8 | Cooking ahead, wherever it appears |
+| Main action | `--mb-accent` #d4351c | One main action per block, with white text |
+| Ready or at home | `--mb-ready` #1f6b3a, `--mb-ready-soft` #e2f2e4 | Cooked food, food at home, staples. Never decoration |
+| Quiet surface | `--mb-tint` #f7f0f5 | Recipe cards and secondary panels |
+| Supporting text | `--mb-muted` #6f5a6b | Dates, sources, hints |
 
-## Four destinations, one loop
+Gabarito sets headings, times and the wordmark; Figtree sets everything else, with tabular numbers for amounts. Both are bundled under the SIL Open Font License.
 
-Today, My week, Recipe book and Shop are primary. History/goals, settings/backup, source diagnostics, full macro tables and advanced organization are secondary. Today leads with recipe identity and Start cooking / Resume cooking / Have a portion / Choose next meal. Batch planning leads with actual cooking opportunities and desired portions, then explains a small proposal; calendar placement is a supporting view. Shop uses aisle rows and remaining needs. Cooking fills the screen with the current step, its timers and its ingredients, and hides the phone tab bar; Back and Next stay fixed at the bottom. Seasonings without an amount are a cupboard check, not lines to buy.
+## Five destinations, one loop
 
-## Cross-platform grammar
+Today, Week, Recipes, Shop and Kitchen. History and goals, settings, imports and full macro tables are secondary.
 
-On phone: focused continuation, a labeled four-item bottom navigation and a thumb-reachable primary action. On web: the same card anatomy, labels and decision facts in a wider workspace with a useful supporting rail. Do not just stretch a phone screen. Reuse the tactile card selection and contextual peek idea from the user’s Storyteller reference, never purchased content. Important jobs have standard labeled buttons; swipe/flip/drag/long-press is optional, never required.
+- **Today** lists the day's meals by time, with meal prep in its place between them. Each meal shows its photo, time, calories, macros and portions, one main action, and its ingredients and method without leaving the page.
+- **Week** is a calendar on a wide screen and a day list on a phone. Blocks can be dragged; every move also has a dialog.
+- **Recipes** opens on the time you have, then the usual filters. Set-aside recipes have their own groups with the reason.
+- **Shop** uses aisle rows and remaining needs. Food at home and seasonings without an amount are set apart.
+- **Kitchen** holds what is at home, what is always there and what is never used.
+- **Cooking** fills the screen with one step, its timers and its ingredients, and hides the phone tab bar.
+
+## Recipe facts
+
+Calories, protein, carbs and fat always appear together, in that order, with the time. An estimate says "About" or names itself as an estimate and links the similar recipes behind it. Generated covers are labeled illustrative and video images are labeled source thumbnails.
 
 ## State and recovery
 
-A plan, a cooking session, available food, bought ingredients and eaten food are different states. The card remains readable after cooking/eating; it does not reroll on refresh. One-off cooking/shopping works before a week exists. Missing time/nutrition remains missing; a source prep/cook sum is not a verified time fit. Already-have means adequate quantity confirmed, not vague cupboard presence. Resume, local swap, move, Undo and preserved drafts are normal paths, not error afterthoughts.
+A plan, a cooking session, available food, bought ingredients and eaten food are different states. The card stays readable after cooking and eating and does not change on refresh. Food at home never counts as bought. Resume, swap, move and Undo are normal paths.
 
 ## Interaction quality
 
-Labels use kitchen words (servings, portions, left), not planner terms. Messages float over the page, and a logged meal can be undone from its message. Questions are asked in the page, never in a browser prompt. One next action per surface; progressive detail instead of simultaneous forms. Standard controls have hover, focus, active, disabled, loading and error behavior. First-focus skip link, accessible names matching titles, visible focus, readable contrast and 44px touch targets. Motion confirms state in 150–220ms; reduced motion gets the same information immediately. No scroll hijack, gratuitous 3D, autoplay video or animated dashboard entrance. Paginate recipe cards and lazy-load non-leading imagery; do not eagerly render 119 choices or a 119-option log select.
+Labels use kitchen words. Messages float over the page and a logged meal can be undone from its message. Questions are asked in the page, never in a browser prompt. Standard controls have hover, focus, active and disabled states; targets are 44px, except the weekday buttons on narrow phones, which shrink slightly to fit one row. Dragging is never the only way. Motion confirms a change in 150–220ms, and reduced motion gets the same information at once.
 
-## Asset and font terms
-
-Food studies for the three matching recipes are illustrative covers, not actual creator photography or nutritional evidence. Raw Fontshare closed-source fonts are not committed or put in public source bundles. The app build obtains the licensee’s own unmodified font files directly from Fontshare for permitted self-hosted use; an offline/system fallback is available. Official terms: https://www.fontshare.com/licenses/itf-ffl.
-
-Product/interaction contracts and detailed art direction are retained in docs/experience/. These are accepted design decisions, not evidence that every flow has passed implementation verification.
+Product and interaction contracts are in `docs/experience/`. These are design decisions, not evidence of a usability study.

@@ -7,7 +7,8 @@ import type {
   Recipe,
   WeekPlan,
 } from './types';
-import { emptyNutrition, mealTypes } from './types';
+import { emptyNutrition, mealTypes, timeFilters } from './types';
+import { defaultHousehold } from './household';
 import type {
   BatchChoice,
   BatchPlanRequest,
@@ -20,10 +21,14 @@ import type {
   ExperienceState,
   FoodStorage,
   GroceryCoverage,
+  Household,
+  IngredientRule,
+  KitchenItem,
   PreparedBatch,
   PurchaseMatch,
   PurchaseRecord,
   RecipeProfile,
+  RecipeRating,
   ShoppingIntent,
 } from './experience-types';
 
@@ -45,7 +50,12 @@ const sortOrders = new Set([
   'newest',
 ]);
 const storageKinds = new Set<FoodStorage>(['unconfirmed', 'fridge', 'freezer', 'other']);
-const timingFits = new Set<BatchChoice['timingFit']>(['confirmed', 'unknown', 'over_budget']);
+const timingFits = new Set<BatchChoice['timingFit']>([
+  'confirmed',
+  'estimated',
+  'unknown',
+  'over_budget',
+]);
 const choiceOrigins = new Set<DailyChoice['origin']>(['week', 'pinned', 'book', 'ready']);
 const htmlTag = /<\/?[a-z][^>]*>/i;
 const MAX_TEXT = 10_000;
@@ -232,6 +242,11 @@ const filters = (value: unknown, path: string): Filters => {
     favoritesOnly: value.favoritesOnly,
     nutritionMode: value.nutritionMode,
     sort: value.sort as Filters['sort'],
+    ...(value.time === undefined
+      ? {}
+      : timeFilters.includes(value.time as (typeof timeFilters)[number])
+        ? { time: value.time as Filters['time'] }
+        : fail(`${path}.time`, 'is not a supported time filter.')),
   };
 };
 
@@ -356,7 +371,7 @@ const batchChoice = (value: unknown, path: string): BatchChoice => {
     typeof value.timingFit !== 'string' ||
     !timingFits.has(value.timingFit as BatchChoice['timingFit'])
   )
-    return fail(`${path}.timingFit`, 'must be confirmed, unknown, or over_budget.');
+    return fail(`${path}.timingFit`, 'must be confirmed, estimated, unknown, or over_budget.');
   return {
     id: text(value.id, `${path}.id`),
     recipeId: text(value.recipeId, `${path}.recipeId`),
@@ -450,6 +465,9 @@ const dailyChoice = (value: unknown, path: string): DailyChoice => {
     batchId: nullableText(value.batchId, `${path}.batchId`),
     sessionId: nullableText(value.sessionId, `${path}.sessionId`),
     logId: nullableText(value.logId, `${path}.logId`),
+    ...(value.portions === undefined
+      ? {}
+      : { portions: positive(value.portions, `${path}.portions`) }),
   };
 };
 
@@ -631,6 +649,98 @@ const stringRecord = (value: unknown, path: string): Record<string, string> => {
   return result;
 };
 
+/** Shared by restore and by the commands that write household settings. */
+export const validateHousehold = (value: unknown, path: string): Household => {
+  if (!isRecord(value)) return fail(path, 'must describe the household.');
+  if (!Array.isArray(value.mealTimes) || value.mealTimes.length === 0)
+    return fail(`${path}.mealTimes`, 'must contain at least one meal time.');
+  const mealTimes = value.mealTimes.map((raw, index) => {
+    const at = `${path}.mealTimes[${index}]`;
+    if (!isRecord(raw)) return fail(at, 'must be a meal time.');
+    if (!Array.isArray(raw.weekdays) || raw.weekdays.length === 0)
+      return fail(`${at}.weekdays`, 'must name at least one day.');
+    const weekdays = raw.weekdays.map((day, dayIndex) => {
+      const checked = integer(day, `${at}.weekdays[${dayIndex}]`);
+      return checked > 6 ? fail(`${at}.weekdays[${dayIndex}]`, 'must be 0 to 6.') : checked;
+    });
+    const minutes = integer(raw.minutes, `${at}.minutes`, 5);
+    if (minutes > 480) return fail(`${at}.minutes`, 'must be at most 480.');
+    return {
+      slot: mealType(raw.slot, `${at}.slot`),
+      name: text(raw.name, `${at}.name`, { max: 60 }),
+      startTime: timeOfDay(raw.startTime, `${at}.startTime`),
+      minutes,
+      weekdays: [...new Set(weekdays)].sort((left, right) => left - right),
+    };
+  });
+  unique(
+    mealTimes.map((item) => item.slot),
+    `${path}.mealTimes`,
+  );
+  const people = positive(value.people, `${path}.people`);
+  if (people > 50) return fail(`${path}.people`, 'must be at most 50.');
+  return {
+    people,
+    mealTimes: mealTimes.sort((left, right) => left.startTime.localeCompare(right.startTime)),
+  };
+};
+
+export const validateIngredientRule = (value: unknown, path: string): IngredientRule => {
+  if (!isRecord(value)) return fail(path, 'must be an ingredient rule.');
+  if (value.rule !== 'never' && value.rule !== 'staple')
+    return fail(`${path}.rule`, 'must be never or staple.');
+  return {
+    id: text(value.id, `${path}.id`),
+    name: text(value.name, `${path}.name`, { max: 120 }),
+    rule: value.rule,
+    addedAt: timestamp(value.addedAt, `${path}.addedAt`),
+  };
+};
+
+export const validateKitchenItem = (value: unknown, path: string): KitchenItem => {
+  if (!isRecord(value)) return fail(path, 'must be a kitchen item.');
+  if (value.place !== 'fridge' && value.place !== 'freezer' && value.place !== 'pantry')
+    return fail(`${path}.place`, 'must be fridge, freezer or pantry.');
+  return {
+    id: text(value.id, `${path}.id`),
+    name: text(value.name, `${path}.name`, { max: 120 }),
+    quantity: nullableFinite(value.quantity, `${path}.quantity`),
+    unit: nullableText(value.unit, `${path}.unit`),
+    place: value.place,
+    useBy: value.useBy === null ? null : dateOnly(value.useBy, `${path}.useBy`),
+    note: text(value.note, `${path}.note`, { allowEmpty: true, max: 500 }),
+    updatedAt: timestamp(value.updatedAt, `${path}.updatedAt`),
+  };
+};
+
+export const validateRating = (value: unknown, path: string): RecipeRating => {
+  if (!isRecord(value)) return fail(path, 'must be a recipe rating.');
+  const stars = value.stars === null ? null : integer(value.stars, `${path}.stars`, 1);
+  if (stars !== null && stars > 5) return fail(`${path}.stars`, 'must be 1 to 5.');
+  if (!['more', 'normal', 'less', 'never'].includes(String(value.frequency)))
+    return fail(`${path}.frequency`, 'must be more, normal, less or never.');
+  return {
+    stars,
+    frequency: value.frequency as RecipeRating['frequency'],
+    updatedAt: timestamp(value.updatedAt, `${path}.updatedAt`),
+  };
+};
+
+const optionalList = <T extends { id: string }>(
+  value: unknown,
+  path: string,
+  parse: (raw: unknown, at: string) => T,
+): T[] => {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) return fail(path, 'must be an array.');
+  const items = value.map((raw, index) => parse(raw, `${path}[${index}]`));
+  unique(
+    items.map((item) => item.id),
+    path,
+  );
+  return items;
+};
+
 /** The restore validator's timestamp rule, shared so engine writes cannot store what restore rejects. */
 export const validateTimestamp = (value: unknown, path: string): string => timestamp(value, path);
 
@@ -751,6 +861,15 @@ export const validateExperienceState = (
       item,
       `${path}.groceryCoverage.${key}`,
     );
+  const ratings: Record<string, RecipeRating> = {};
+  if (value.ratings !== undefined) {
+    if (!isRecord(value.ratings)) return fail(`${path}.ratings`, 'must be an object.');
+    for (const [recipeId, rating] of Object.entries(value.ratings)) {
+      if (!recipesById.has(recipeId))
+        return fail(`${path}.ratings.${recipeId}`, 'references a missing saved recipe.');
+      ratings[recipeId] = validateRating(rating, `${path}.ratings.${recipeId}`);
+    }
+  }
   const activeWeekId = nullableText(value.activeWeekId, `${path}.activeWeekId`);
   const lastPlanRequest =
     value.lastPlanRequest === null
@@ -773,6 +892,22 @@ export const validateExperienceState = (
     groceryChanges: stringRecord(value.groceryChanges, `${path}.groceryChanges`),
     aisleOverrides: stringRecord(value.aisleOverrides, `${path}.aisleOverrides`),
     preferredSlot: mealType(value.preferredSlot, `${path}.preferredSlot`),
+    // Added after version-one backups were first written, so each may be absent.
+    household:
+      value.household === undefined
+        ? defaultHousehold()
+        : validateHousehold(value.household, `${path}.household`),
+    ingredientRules: optionalList(
+      value.ingredientRules,
+      `${path}.ingredientRules`,
+      validateIngredientRule,
+    ),
+    kitchen: optionalList(value.kitchen, `${path}.kitchen`, validateKitchenItem),
+    ratings,
+    libraryEdition:
+      value.libraryEdition === undefined
+        ? 1
+        : integer(value.libraryEdition, `${path}.libraryEdition`, 1),
   };
 
   const weeksById = new Map(weeks.map((item) => [item.id, item]));

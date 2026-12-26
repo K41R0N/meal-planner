@@ -8,6 +8,7 @@ import {
   ExternalLink,
   Heart,
   ListChecks,
+  Refrigerator,
   Settings,
   ShoppingBasket,
   UtensilsCrossed,
@@ -22,7 +23,17 @@ import {
   type ChangeEvent,
   type FormEvent,
 } from 'react';
+import {
+  blockedBy,
+  kitchenFit,
+  missingDetails,
+  ratingOf,
+  recipeMinutes,
+  standingOf,
+} from '@domain/household';
+import { perServingNutrition } from '@domain/nutrition';
 import type { PreparedBatch, RecipeProfile } from '@domain/experience-types';
+import { experienceEngine as food } from '@domain/experience';
 import { defaultRecipeProfile, type MealbookUIProps } from '../mealbook-contract';
 import {
   allMacros,
@@ -34,18 +45,24 @@ import {
 } from '../components/shared';
 import './mealbook-ui.css';
 import './surfaces.css';
+import './day.css';
+import './kitchen.css';
 import {
   AppDialog,
   DialogFeedbackContext,
   LabelledButton,
   RecipeVisual,
+  Macros,
   cookTime,
-  macroFacts,
+  timeParts,
 } from './controls';
 import { CookSurface } from './CookSurface';
 import { countUnits, ingredientAmount } from './presentation';
 import { EnhancedRecipeBook, RecipeEditForm, RecipeProfileForm } from './RecipeWorkspace';
 import { EnhancedHistory } from './HistoryWorkspace';
+import { HouseholdForm } from './HouseholdForm';
+import { KitchenPage } from './KitchenPage';
+import { RatingControl } from './RatingControl';
 import { ShoppingPage } from './ShopPage';
 import { StartCookDialog } from './StartCookDialog';
 import { KitchenTimers } from './timers';
@@ -58,14 +75,15 @@ const RecipeImport = lazy(() =>
 );
 
 const NAV_ITEMS: Array<{
-  page: 'today' | 'week' | 'recipes' | 'shopping';
+  page: 'today' | 'week' | 'recipes' | 'shopping' | 'kitchen';
   label: string;
   icon: typeof CalendarDays;
 }> = [
   { page: 'today', label: 'Today', icon: UtensilsCrossed },
-  { page: 'week', label: 'My week', icon: CalendarDays },
-  { page: 'recipes', label: 'Recipe book', icon: BookOpen },
+  { page: 'week', label: 'Week', icon: CalendarDays },
+  { page: 'recipes', label: 'Recipes', icon: BookOpen },
   { page: 'shopping', label: 'Shop', icon: ShoppingBasket },
+  { page: 'kitchen', label: 'Kitchen', icon: Refrigerator },
 ];
 
 function numberFrom(value: string, fallback: number): number {
@@ -117,19 +135,29 @@ const unitName = (batch: PreparedBatch | undefined): string => {
 function EatDialog({
   request,
   availableUnits,
+  people,
   batch,
   dispatch,
 }: {
   request: NonNullable<MealbookUIProps['model']['eating']>;
   availableUnits: number;
+  people: number;
   batch?: PreparedBatch;
   dispatch: MealbookUIProps['dispatch'];
 }) {
   const [units, setUnits] = useState(String(request.units));
+  const [yours, setYours] = useState(String(Math.min(1, request.units)));
   const [date, setDate] = useState(localDate());
+  const shared = people > 1;
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    dispatch({ type: 'EAT_CONFIRM', units: numberFrom(units, request.units), date });
+    const eaten = numberFrom(units, request.units);
+    dispatch({
+      type: 'EAT_CONFIRM',
+      units: eaten,
+      ...(shared ? { yours: Math.min(eaten, numberFrom(yours, 1)) } : {}),
+      date,
+    });
   };
   return (
     <AppDialog open onClose={() => dispatch({ type: 'EAT_CANCEL' })} labelledBy="eat-confirm-title">
@@ -167,6 +195,23 @@ function EatDialog({
               required
             />
           </label>
+          {shared && (
+            <label className="mb-field">
+              <span>
+                Yours <small>for your own food log</small>
+              </span>
+              <input
+                type="number"
+                min="0.0001"
+                step="any"
+                inputMode="decimal"
+                max={units}
+                value={yours}
+                onChange={(event) => setYours(event.target.value)}
+                required
+              />
+            </label>
+          )}
           <label className="mb-field">
             <span>Date</span>
             <input
@@ -185,7 +230,7 @@ function EatDialog({
             Not yet
           </LabelledButton>
           <LabelledButton type="submit">
-            <Check size={17} /> I ate this
+            <Check size={17} /> {shared ? 'We ate this' : 'I ate this'}
           </LabelledButton>
         </footer>
       </form>
@@ -204,6 +249,7 @@ function RecipeDetail({ model, dispatch }: Pick<MealbookUIProps, 'model' | 'disp
   const recipe = model.selectedRecipe;
   const [editing, setEditing] = useState(false);
   const [addToWeek, setAddToWeek] = useState(false);
+  const [mealSlot, setMealSlot] = useState<string>('');
   const [startPrompt, setStartPrompt] = useState(false);
   const [sourceServings, setSourceServings] = useState(
     recipe?.baseServings ? String(recipe.baseServings) : '',
@@ -228,13 +274,37 @@ function RecipeDetail({ model, dispatch }: Pick<MealbookUIProps, 'model' | 'disp
   if (!recipe) return null;
   const profile = profileFor(recipe.id, model.state.experience?.recipeProfiles);
   const sourceAmount = numberFrom(sourceServings, recipe.baseServings ?? 1);
+  const openMeals = model.day.meals.filter(
+    ({ context }) => context.status === 'uncooked' || context.status === 'empty',
+  );
+  // The meal this recipe suits, or extra cooking when today's meals are already under way.
+  const chosenSlot =
+    openMeals.find(({ time }) => time.slot === mealSlot)?.time.slot ??
+    (mealSlot === 'extra'
+      ? undefined
+      : (openMeals.find(({ time }) => recipe.roles.includes(time.slot)) ?? openMeals[0])?.time
+          .slot);
+  const cookFor = chosenSlot ? { slot: chosenSlot } : { ahead: true };
   const startRecipeCooking = () => {
     if (recipe.baseServings === null) {
       setStartPrompt(true);
       return;
     }
-    dispatch({ type: 'START_COOK', recipeId: recipe.id, sourceServings: sourceAmount });
+    dispatch({
+      type: 'START_COOK',
+      recipeId: recipe.id,
+      sourceServings: sourceAmount,
+      ...cookFor,
+    });
   };
+  const standing = standingOf(model.state, recipe);
+  const minutes = recipeMinutes(model.state, recipe);
+  const fit = kitchenFit(model.state, recipe);
+  const estimates = recipe.estimates;
+  const estimated = [
+    estimates?.nutrition === 'estimated' ? 'Nutrition' : '',
+    estimates?.time === 'estimated' ? (estimates.nutrition === 'estimated' ? 'time' : 'Time') : '',
+  ].filter(Boolean);
   return (
     <>
       <AppDialog
@@ -260,6 +330,30 @@ function RecipeDetail({ model, dispatch }: Pick<MealbookUIProps, 'model' | 'disp
           </header>
           <div className="mb-recipe-detail__scroll">
             <RecipeVisual recipe={recipe} large />
+            <div className="mb-recipe-facts">
+              <Macros
+                nutrition={model.selectedBatch?.nutritionPerUnit ?? perServingNutrition(recipe)}
+                per={
+                  model.selectedBatch
+                    ? countUnits(1, model.selectedBatch.yieldUnit).slice(2)
+                    : recipe.servingUnit
+                      ? `serving (${recipe.servingUnit})`
+                      : 'serving'
+                }
+              />
+              <p className="mb-meta-row">
+                <span>
+                  <b>
+                    {cookTime(recipe, model.state.experience?.recipeProfiles[recipe.id]) ??
+                      'No time yet'}
+                  </b>
+                  {minutes && ` (${timeParts(recipe)})`}
+                </span>
+                {recipe.baseServings !== null && (
+                  <span>Serves {displayNumber(recipe.baseServings)}</span>
+                )}
+              </p>
+            </div>
             {model.selectedBatch ? (
               <div className="mb-recipe-detail__actions">
                 <p className="mb-callout">
@@ -276,9 +370,35 @@ function RecipeDetail({ model, dispatch }: Pick<MealbookUIProps, 'model' | 'disp
               </div>
             ) : (
               <div className="mb-recipe-detail__actions">
-                <LabelledButton onClick={startRecipeCooking}>
-                  <ChefHat size={17} aria-hidden="true" /> Cook today
-                </LabelledButton>
+                <div className="mb-cook-for">
+                  <label>
+                    <span className="sr-only">Cook it for</span>
+                    <select
+                      value={chosenSlot ?? 'extra'}
+                      onChange={(event) => setMealSlot(event.target.value)}
+                    >
+                      {openMeals.map(({ time }) => (
+                        <option key={time.slot} value={time.slot}>
+                          For today’s {time.name.toLowerCase()}
+                        </option>
+                      ))}
+                      <option value="extra">Extra, for later</option>
+                    </select>
+                  </label>
+                  <LabelledButton onClick={startRecipeCooking}>
+                    <ChefHat size={17} aria-hidden="true" /> Cook now
+                  </LabelledButton>
+                  {chosenSlot && (
+                    <LabelledButton
+                      className="mb-button--quiet"
+                      onClick={() =>
+                        dispatch({ type: 'CHOOSE_TODAY', recipeId: recipe.id, slot: chosenSlot })
+                      }
+                    >
+                      Put it on today
+                    </LabelledButton>
+                  )}
+                </div>
                 <LabelledButton
                   className="mb-button--quiet"
                   onClick={() =>
@@ -365,20 +485,53 @@ function RecipeDetail({ model, dispatch }: Pick<MealbookUIProps, 'model' | 'disp
               />
             ) : (
               <>
-                <p className="mb-meta-row">
-                  <span>
-                    {cookTime(recipe, model.state.experience?.recipeProfiles[recipe.id]) ??
-                      'Cooking time not stated'}
-                  </span>
-                  <span>
-                    {recipe.baseServings !== null
-                      ? `Serves ${displayNumber(recipe.baseServings)}`
-                      : 'Servings not stated'}
-                  </span>
-                  {macroFacts(recipe).map((fact) => (
-                    <span key={fact.label}>{fact.value} per serving</span>
-                  ))}
-                </p>
+                {!model.selectedBatch && standing !== 'ready' && (
+                  <p className="mb-callout">
+                    {standing === 'removed'
+                      ? 'You took this off your list, so it is never planned or suggested. Change how often it comes up to bring it back.'
+                      : standing === 'blocked'
+                        ? `Never planned or suggested: it uses ${blockedBy(model.state, recipe).join(', ')}, which you never use.`
+                        : `Not planned or suggested until it has its ${missingDetails(recipe).join(', ')}. Use Edit recipe to add what is missing.`}
+                  </p>
+                )}
+                {estimated.length > 0 && estimates && (
+                  <details className="mb-detail">
+                    <summary>
+                      {estimated.join(' and ')} estimated from {estimates.similar.length} similar
+                      recipe{estimates.similar.length === 1 ? '' : 's'}
+                    </summary>
+                    {estimates.note && <p className="mb-quiet">{estimates.note}</p>}
+                    <ul className="mb-similar">
+                      {estimates.similar.map((item) => (
+                        <li key={item.url}>
+                          <a href={item.url} target="_blank" rel="noreferrer">
+                            {item.name}
+                          </a>
+                          <span>
+                            {[
+                              item.calories === null
+                                ? ''
+                                : `${displayNumber(item.calories, 0)} kcal`,
+                              item.prepMinutes === null && item.cookMinutes === null
+                                ? ''
+                                : `${displayNumber((item.prepMinutes ?? 0) + (item.cookMinutes ?? 0), 0)} min`,
+                            ]
+                              .filter(Boolean)
+                              .join(', ')}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+                {!model.selectedBatch && (
+                  <RatingControl
+                    key={recipe.id}
+                    recipeId={recipe.id}
+                    rating={ratingOf(model.state, recipe.id)}
+                    dispatch={dispatch}
+                  />
+                )}
                 <section className="mb-detail-section">
                   <header>
                     <h3>Ingredients</h3>
@@ -410,7 +563,12 @@ function RecipeDetail({ model, dispatch }: Pick<MealbookUIProps, 'model' | 'disp
                       );
                       return (
                         <li key={item.id}>
-                          <span>{item.name}</span>
+                          <span>
+                            {item.name}
+                            {fit.have.includes(item.name) && !model.selectedBatch && (
+                              <small>At home</small>
+                            )}
+                          </span>
                           {amount && <b>{amount}</b>}
                         </li>
                       );
@@ -436,19 +594,18 @@ function RecipeDetail({ model, dispatch }: Pick<MealbookUIProps, 'model' | 'disp
                     {model.selectedBatch
                       ? countUnits(1, model.selectedBatch.yieldUnit).slice(2)
                       : 'serving'}
-                    . Anything the source did not state stays unknown.
+                    . Fiber, sugar and sodium show only when they are known.
                   </p>
                   <dl className="mb-all-macros">
                     {allMacros.map((key) => {
-                      const value = (model.selectedBatch?.nutritionPerUnit ?? recipe.nutrition)[
-                        key
-                      ];
+                      const value = (model.selectedBatch?.nutritionPerUnit ??
+                        perServingNutrition(recipe))[key];
                       return (
                         <div key={key}>
                           <dt>{macroLabels[key]}</dt>
                           <dd className={value === null ? 'is-unknown' : ''}>
                             {value === null
-                              ? 'Unknown'
+                              ? 'Not known'
                               : `${displayNumber(value)} ${macroUnits[key]}`}
                           </dd>
                         </div>
@@ -545,7 +702,7 @@ function RecipeDetail({ model, dispatch }: Pick<MealbookUIProps, 'model' | 'disp
         <StartCookDialog
           recipe={recipe}
           sourceServings={sourceAmount}
-          context={{}}
+          context={cookFor}
           dispatch={dispatch}
           onClose={() => setStartPrompt(false)}
         />
@@ -590,6 +747,7 @@ function SettingsPage({
           {message}
         </p>
       )}
+      <HouseholdForm household={model.state.experience!.household} dispatch={dispatch} />
       <section>
         <h2>What you ate</h2>
         <p>See your food log, take an entry back and set daily goals.</p>
@@ -761,6 +919,8 @@ export function MealbookUI({
             <EnhancedRecipeBook model={model} dispatch={dispatch} />
           ) : page === 'shopping' ? (
             <ShoppingPage model={model} dispatch={dispatch} />
+          ) : page === 'kitchen' ? (
+            <KitchenPage model={model} dispatch={dispatch} />
           ) : page === 'log' ? (
             <EnhancedHistory model={model} dispatch={dispatch} />
           ) : page === 'settings' ? (
@@ -797,7 +957,8 @@ export function MealbookUI({
         {model.eating && (
           <EatDialog
             request={model.eating}
-            availableUnits={model.today.availableUnits}
+            availableUnits={food.availableUnits(model.state, model.eating.batchId)}
+            people={model.state.experience?.household.people ?? 1}
             batch={model.state.experience?.batches.find(
               (batch) => batch.id === model.eating!.batchId,
             )}

@@ -47,6 +47,9 @@ function ShopLine({ item, dispatch }: { item: PurchaseItem; dispatch: Dispatch }
             {recipes.length > 0 && (
               <small>{recipes.length > 1 ? `Used in ${recipes.length} recipes` : recipes[0]}</small>
             )}
+            {item.atHome && !item.covered && (
+              <small className="mb-home-note">{item.atHome.text}</small>
+            )}
             {item.changedFrom && !item.covered && (
               <small className="mb-change-note">Changed from {item.changedFrom}</small>
             )}
@@ -231,11 +234,16 @@ const coveredLast = (items: PurchaseItem[]): PurchaseItem[] =>
 
 export function ShoppingPage({ model, dispatch }: Pick<MealbookUIProps, 'model' | 'dispatch'>) {
   const { items, matches, excluded } = model.shopping;
-  const { groups, cupboard, toBuy } = useMemo(() => {
+  const { groups, cupboard, home, toBuy } = useMemo(() => {
     const byAisle = new Map<string, PurchaseItem[]>();
     const atHome: PurchaseItem[] = [];
+    const covered: PurchaseItem[] = [];
     const buy: PurchaseItem[] = [];
     for (const item of items) {
+      if (!item.covered && (item.atHome?.kind === 'staple' || item.atHome?.kind === 'enough')) {
+        covered.push(item);
+        continue;
+      }
       if (isCupboardCheck(item)) {
         atHome.push(item);
         continue;
@@ -247,6 +255,7 @@ export function ShoppingPage({ model, dispatch }: Pick<MealbookUIProps, 'model' 
     return {
       groups: [...byAisle].sort(([left], [right]) => compareAisles(left, right)),
       cupboard: atHome,
+      home: covered,
       toBuy: buy,
     };
   }, [items]);
@@ -255,6 +264,34 @@ export function ShoppingPage({ model, dispatch }: Pick<MealbookUIProps, 'model' 
   const remaining =
     toBuy.filter((item) => !item.covered).length + manual.filter((item) => !item.checked).length;
   const oneOffs = (model.state.experience?.oneOffs ?? []).filter((item) => !item.fulfilled);
+  const { kitchen, purchases } = model.state.experience!;
+  // Ticked groceries that are not on the kitchen list yet. Each purchase is put away once.
+  const toPutAway = toBuy.flatMap((item) => {
+    if (!item.covered) return [];
+    const bought = purchases.filter((purchase) => purchase.itemKey === item.key);
+    const id = `bought:${bought.at(-1)?.id}`;
+    if (!bought.length || kitchen.some((entry) => entry.id === id)) return [];
+    return [{ id, item, quantity: bought.at(-1)!.quantity }];
+  });
+  const putAway = () =>
+    dispatch({
+      type: 'RUN',
+      command: {
+        type: 'kitchen.save',
+        items: toPutAway.map(({ id, item, quantity }) => ({
+          id,
+          name: item.name,
+          quantity,
+          unit: quantity === null ? null : item.unit,
+          place: ['produce', 'meat_fish', 'dairy_eggs'].includes(item.aisle)
+            ? ('fridge' as const)
+            : ('pantry' as const),
+          useBy: null,
+          note: '',
+        })),
+      },
+      done: `${toPutAway.length} item${toPutAway.length === 1 ? '' : 's'} added to your kitchen.`,
+    });
   const empty = items.length === 0 && manual.length === 0;
 
   return (
@@ -302,6 +339,17 @@ export function ShoppingPage({ model, dispatch }: Pick<MealbookUIProps, 'model' 
         </ul>
       )}
       <AddItem dispatch={dispatch} />
+      {toPutAway.length > 0 && (
+        <p className="mb-put-away">
+          <span>
+            {toPutAway.length} bought item{toPutAway.length === 1 ? '' : 's'} not in your kitchen
+            list yet
+          </span>
+          <LabelledButton className="mb-button--quiet mb-button--small" onClick={putAway}>
+            Put away in my kitchen
+          </LabelledButton>
+        </p>
+      )}
       {empty ? (
         <section className="mb-empty">
           <ShoppingBasket size={32} aria-hidden="true" />
@@ -345,6 +393,19 @@ export function ShoppingPage({ model, dispatch }: Pick<MealbookUIProps, 'model' 
               </section>
             )}
           </div>
+          {home.length > 0 && (
+            <details className="mb-detail mb-shop-home">
+              <summary>Already at home ({home.length})</summary>
+              <p className="mb-quiet">
+                From your kitchen list and the things you always keep. Tick one to buy it anyway.
+              </p>
+              <ul>
+                {home.map((item) => (
+                  <ShopLine key={item.key} item={item} dispatch={dispatch} />
+                ))}
+              </ul>
+            </details>
+          )}
           {matches.length > 0 && (
             <details className="mb-detail">
               <summary>Buy similar items as one ({matches.length})</summary>

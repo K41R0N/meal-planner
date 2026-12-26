@@ -1,3 +1,4 @@
+import { emptyExperience } from '../packages/meal-domain/src/household';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { batchPlanning, withPlanningDate } from '../packages/meal-domain/src/batch-planner.ts';
@@ -35,17 +36,17 @@ const recipe = (id: string, roles: Recipe['roles'] = ['dinner']): Recipe => ({
   ],
   steps: ['Cook.'],
   baseServings: 2,
-  nutrition: emptyNutrition(),
+  nutrition: { ...emptyNutrition(), calories: 500, protein: 40, carbs: 50, fat: 15 },
   reportedNutrition: emptyNutrition(),
-  nutritionBasis: 'not_stated',
+  nutritionBasis: 'per_serving',
   sourceUrl: null,
   sourceName: 'Test kitchen',
   creatorCredit: null,
   viewCount: null,
   viewCountAt: null,
   image: null,
-  prepMinutes: null,
-  cookMinutes: null,
+  prepMinutes: 10,
+  cookMinutes: 15,
   mealPrepRating: null,
   mealPrepNotes: '',
   dataGaps: [],
@@ -68,6 +69,7 @@ const profile = (overrides: Partial<RecipeProfile> = {}): RecipeProfile => ({
 });
 
 const experience = (profiles: Record<string, RecipeProfile>): ExperienceState => ({
+  ...emptyExperience(),
   version: 1,
   dailyChoices: [],
   sessions: [],
@@ -84,6 +86,7 @@ const experience = (profiles: Record<string, RecipeProfile>): ExperienceState =>
   groceryChanges: {},
   aisleOverrides: {},
   preferredSlot: 'dinner',
+  household: { ...emptyExperience().household, people: 1 },
 });
 
 const state = (recipes: Recipe[], profiles: Record<string, RecipeProfile>): AppState => ({
@@ -153,7 +156,7 @@ test('proposeWeek creates an exact, sparse batch draft with profile source-unit 
   );
 });
 
-test('strict timing never treats missing data as zero and edits preserve immutable unrelated choices', () => {
+test('strict timing keeps to the window and edits preserve immutable unrelated choices', () => {
   const known = recipe('known');
   const unknown = recipe('unknown');
   const app = state([known, unknown], {
@@ -179,7 +182,7 @@ test('strict timing never treats missing data as zero and edits preserve immutab
         },
         'strict',
       ),
-    /timing|confirmed|eligible/i,
+    /do not fit the supplied cooking windows/i,
   );
 
   const week = batchPlanning.proposeWeek(
@@ -203,8 +206,8 @@ test('strict timing never treats missing data as zero and edits preserve immutab
   assert.equal(changed.choices[0].portions, 4);
   assert.equal(
     changed.choices[0].timingFit,
-    'unknown',
-    'scaled quantities need a fresh timing confirmation',
+    'estimated',
+    'your timed cook does not vouch for a different amount; the recipe time stands in',
   );
   assert.equal(week.choices[0].portions, 2, 'the original saved draft is not mutated');
   assert.throws(
@@ -671,7 +674,7 @@ test('a future use already represented by a consumption log is not reserved twic
   );
 });
 
-test('portion edits reallocate only editable uses and moves cannot collide or rewrite a logged meal', () => {
+test('portion edits reallocate only editable uses and moves trade places without rewriting a logged or kept meal', () => {
   const dinner = recipe('editable-dinner');
   const app = state([dinner], {
     [dinner.id]: profile({ sourceUnitsPerPortion: 1, elapsedMinutes: null }),
@@ -701,13 +704,24 @@ test('portion edits reallocate only editable uses and moves cannot collide or re
     2,
     'a change does not invent another date-slot collision',
   );
+  const onto = { date: planned.uses[1].date, slot: planned.uses[1].slot };
+  const traded = batchPlanning.changeUse(app, planned, planned.uses[0].id, onto);
+  assert.deepEqual(
+    traded.uses.map((use) => use.date),
+    [planned.uses[1].date, planned.uses[0].date],
+  );
   assert.throws(
     () =>
-      batchPlanning.changeUse(app, planned, planned.uses[0].id, {
-        date: planned.uses[1].date,
-        slot: planned.uses[1].slot,
-      }),
-    /already uses|collision/i,
+      batchPlanning.changeUse(
+        app,
+        {
+          ...planned,
+          uses: planned.uses.map((use, i) => (i === 1 ? { ...use, locked: true } : use)),
+        },
+        planned.uses[0].id,
+        onto,
+      ),
+    /cannot trade places/i,
   );
   const logged = {
     ...app,
@@ -730,7 +744,7 @@ test('portion edits reallocate only editable uses and moves cannot collide or re
   );
 });
 
-test('strict timing applies only to the exact published source dose and draft add uses a usable seven-day allocation', () => {
+test('strict timing refuses a batch longer than its window and draft add uses a usable seven-day allocation', () => {
   const dinner = recipe('dose-dinner');
   const app = state([dinner], { [dinner.id]: profile({ sourceUnitsPerPortion: 1 }) });
   assert.throws(
@@ -744,7 +758,7 @@ test('strict timing applies only to the exact published source dose and draft ad
           slots: ['dinner'],
           distinctRecipes: 1,
           targetPortions: 3,
-          windows: [{ id: 'window', date: '2026-10-26', startTime: '18:00', availableMinutes: 30 }],
+          windows: [{ id: 'window', date: '2026-10-26', startTime: '18:00', availableMinutes: 20 }],
           filters: defaultFilters(),
           strictTiming: true,
           reuseReady: false,
@@ -752,7 +766,7 @@ test('strict timing applies only to the exact published source dose and draft ad
         },
         'scaled-strict',
       ),
-    /dose|timing|confirmed/i,
+    /do not fit/i,
   );
 
   const direct = batchPlanning.addRecipe(

@@ -1,8 +1,9 @@
-import type { AppState, MealType, Recipe } from './types';
+import type { AppState, MealType, TimeFilter } from './types';
 import type {
   BatchPlanRequest,
   BatchWeek,
   CookingSession,
+  CookingWindow,
   DailyChoice,
   FoodStorage,
   PurchaseItem,
@@ -23,7 +24,17 @@ export interface ExperienceEngine {
     recipeId: string,
     context?: { batchId?: string; useId?: string },
   ): AppState;
-  nextMeal(state: AppState, date: string, slot: MealType): AppState;
+  /** Fills every meal of the household's day that has nothing chosen yet. */
+  ensureDay(state: AppState, date: string): AppState;
+  setPortions(state: AppState, date: string, slot: MealType, portions: number): AppState;
+  nextMeal(state: AppState, date: string, slot: MealType, time?: TimeFilter): AppState;
+  /** Starts a batch that is not one of today's meals. */
+  startAhead(
+    state: AppState,
+    recipeId: string,
+    sourceServings: number,
+    context: { id: string; weekId: string | null },
+  ): AppState;
   startCook(
     state: AppState,
     recipeId: string,
@@ -67,7 +78,7 @@ export interface ExperienceEngine {
     units: number,
     date: string,
     logId: string,
-    context?: { dailyChoiceId?: string; useId?: string },
+    context?: { dailyChoiceId?: string; useId?: string; yours?: number },
   ): AppState;
   undoConsumption(state: AppState, logId: string): AppState;
   updateProfile(state: AppState, recipeId: string, profile: RecipeProfile): AppState;
@@ -82,6 +93,16 @@ export interface BatchPlanningAPI {
     useId: string,
     patch: { date?: string; slot?: MealType; skipped?: boolean },
   ): BatchWeek;
+  /** Changes how many eat one planned meal; its batch and groceries grow or shrink to match. */
+  changeUsePortions(state: AppState, week: BatchWeek, useId: string, portions: number): BatchWeek;
+  assignWindow(
+    state: AppState,
+    week: BatchWeek,
+    choiceId: string,
+    windowId: string | null,
+  ): BatchWeek;
+  addWindow(state: AppState, week: BatchWeek, window: CookingWindow): BatchWeek;
+  removeWindow(state: AppState, week: BatchWeek, windowId: string): BatchWeek;
   moveWindow(
     state: AppState,
     week: BatchWeek,

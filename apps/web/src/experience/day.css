@@ -1,0 +1,612 @@
+/* Time of day: Today's slots and the week calendar. Meals are butter, meal prep is lilac. */
+
+/* ---- Time chips and macros, used wherever a recipe is chosen ---- */
+.mb-time-chips {
+  display: grid;
+  gap: 0.4rem;
+}
+.mb-time-chips > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--mb-ink);
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+.mb-time-chips > div {
+  display: grid;
+  justify-self: start;
+  overflow: hidden;
+  grid-template-columns: repeat(4, auto);
+  border: 1.5px solid var(--mb-ink);
+  border-radius: 12px;
+  background: var(--mb-surface);
+}
+.mb-time-chips button {
+  min-height: 44px;
+  padding: 0 0.7rem;
+  border: 0;
+  border-left: 1px solid var(--mb-line);
+  color: var(--mb-ink);
+  background: none;
+  font-size: 0.9rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.mb-time-chips button:first-child {
+  border-left: 0;
+}
+.mb-time-chips button:hover {
+  background: var(--mb-tint);
+}
+.mb-time-chips button[aria-pressed='true'] {
+  color: #fff;
+  background: var(--mb-ink);
+}
+.mb-time-chips button:focus-visible {
+  outline-offset: -4px;
+}
+.mb-macros {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.15rem 0.95rem;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.mb-macros div {
+  display: flex;
+  flex-direction: row-reverse;
+  align-items: baseline;
+  gap: 0.25rem;
+}
+.mb-macros dt {
+  color: var(--mb-ink-soft);
+  font-size: 0.85rem;
+}
+.mb-macros dd {
+  margin: 0;
+  font-weight: 700;
+}
+.mb-macros small {
+  color: var(--mb-ink-soft);
+  font-size: 0.85rem;
+}
+
+.mb-page > .mb-time-chips {
+  margin-bottom: 0.8rem;
+}
+
+/* ---- Today ---- */
+.mb-day {
+  display: grid;
+  gap: 1.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mb-slot {
+  display: grid;
+  gap: 0.6rem;
+}
+.mb-slot__time {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.15rem 0.6rem;
+}
+.mb-slot__time time {
+  font-family: var(--mb-display);
+  font-size: 1.35rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  line-height: 1.1;
+}
+.mb-slot__time h2 {
+  margin: 0;
+  font-size: 1.35rem;
+  font-weight: 500;
+}
+.mb-slot__time p {
+  margin: 0;
+  color: var(--mb-muted);
+  font-size: 0.88rem;
+}
+.mb-slot__empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem;
+  padding: 1.1rem;
+  border: 1.5px dashed var(--mb-control-line);
+  border-radius: 18px;
+}
+.mb-slot__empty p {
+  margin: 0;
+}
+.mb-meal {
+  overflow: hidden;
+  border-radius: 20px;
+  background: var(--mb-butter-soft);
+}
+.mb-meal > .mb-recipe-visual {
+  height: 210px;
+  min-height: 0;
+}
+.mb-meal__copy {
+  display: grid;
+  align-content: center;
+  gap: 0.7rem;
+  padding: 1.1rem;
+}
+.mb-meal__copy > * {
+  margin: 0;
+}
+.mb-meal__status {
+  display: flex;
+  width: fit-content;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0.22rem 0.6rem;
+  border-radius: 7px;
+  color: #fff;
+  background: var(--mb-ink);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+.mb-meal__status.is-ready {
+  background: var(--mb-ready);
+}
+.mb-meal__status.is-eaten,
+.mb-meal__status.is-finished {
+  color: var(--mb-ink);
+  background: var(--mb-line);
+}
+.mb-meal__status span {
+  font-weight: 500;
+}
+.mb-meal h3 {
+  font-size: clamp(1.45rem, 5.6vw, 1.95rem);
+  font-weight: 700;
+  line-height: 1.08;
+}
+.mb-meal h3 button,
+.mb-prep__item h3 button {
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: none;
+  font-weight: inherit;
+  letter-spacing: inherit;
+  line-height: inherit;
+  text-align: left;
+}
+.mb-meal h3 button:hover,
+.mb-prep__item h3 button:hover {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+.mb-meal__time {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-weight: 600;
+}
+.mb-meal__portions {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+}
+.mb-meal__portions p {
+  display: grid;
+  margin: 0;
+  line-height: 1.3;
+}
+.mb-meal__portions small {
+  color: var(--mb-ink-soft);
+  font-size: 0.85rem;
+}
+.mb-meal__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+}
+.mb-meal__actions .mb-button {
+  min-height: 50px;
+  flex: 1 1 150px;
+}
+.mb-meal .mb-inline-recipe,
+.mb-prep .mb-inline-recipe {
+  padding: 0;
+  border-top: 1px solid rgba(42, 18, 38, 0.16);
+}
+.mb-meal .mb-ingredient-list li,
+.mb-prep .mb-ingredient-list li {
+  border-color: rgba(42, 18, 38, 0.12);
+}
+.mb-inline-recipe .mb-method-list {
+  margin: 0.9rem 0 0.5rem;
+}
+.mb-meal.is-eaten {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 92px minmax(0, 1fr);
+  background: var(--mb-tint);
+}
+.mb-meal.is-eaten > .mb-recipe-visual {
+  height: 100%;
+  min-height: 110px;
+}
+.mb-meal.is-eaten .mb-media-label {
+  display: none;
+}
+.mb-meal.is-eaten h3 {
+  font-size: 1.2rem;
+}
+.mb-meal.is-eaten .mb-meal__copy {
+  gap: 0.3rem;
+  padding: 0.8rem 1rem;
+}
+.mb-prep {
+  display: grid;
+  gap: 0.2rem;
+  padding: 0.3rem 1.1rem;
+  border-radius: 20px;
+  background: var(--mb-prep);
+}
+.mb-prep__item {
+  display: grid;
+  align-items: start;
+  gap: 0.9rem;
+  grid-template-columns: 64px minmax(0, 1fr);
+  padding: 0.9rem 0;
+}
+.mb-prep__item + .mb-prep__item {
+  border-top: 1px solid rgba(42, 18, 38, 0.16);
+}
+.mb-prep__item > div:last-child {
+  display: grid;
+  justify-items: start;
+  gap: 0.45rem;
+}
+.mb-prep__item > div:last-child > * {
+  margin: 0;
+}
+.mb-prep__item h3 {
+  font-size: 1.2rem;
+}
+.mb-prep__item .mb-quiet {
+  color: var(--mb-ink-soft) !important;
+}
+.mb-prep__item .mb-inline-recipe {
+  width: 100%;
+}
+.mb-today-more {
+  display: grid;
+  gap: 1.8rem;
+  margin-top: 2.2rem;
+}
+.mb-today-more h2 {
+  margin: 0 0 0.3rem;
+  font-size: 1.2rem;
+}
+.mb-today-more ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mb-today-more li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.2rem 1rem;
+  border-top: 1px solid var(--mb-line);
+}
+.mb-today-more li > div,
+.mb-today-more li > button:only-child {
+  display: flex;
+  min-height: 50px;
+  flex: 1 1 220px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.5rem 0;
+  border: 0;
+  color: var(--mb-ink);
+  background: none;
+  text-align: left;
+}
+.mb-today-more li b {
+  flex: 0 0 auto;
+  color: var(--mb-muted);
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+.mb-ready-row > button {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  color: var(--mb-ink);
+  background: none;
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: var(--mb-line-strong);
+  text-underline-offset: 4px;
+}
+.mb-today-settings {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 0.4rem;
+}
+
+/* ---- Week calendar ---- */
+.mb-calendar-section {
+  margin-bottom: 2rem;
+}
+.mb-section-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem 1rem;
+  margin-bottom: 0.8rem;
+}
+.mb-section-header h2,
+.mb-batches-heading {
+  margin: 0;
+}
+.mb-batches-heading {
+  margin-bottom: 0.8rem;
+}
+.mb-section-header > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.mb-event {
+  display: grid;
+  width: 100%;
+  align-content: start;
+  gap: 0.1rem;
+  padding: 0.45rem 0.6rem;
+  overflow: hidden;
+  border: 0;
+  border-radius: 10px;
+  color: var(--mb-ink);
+  background: var(--mb-butter);
+  line-height: 1.2;
+  text-align: left;
+}
+.mb-event--prep {
+  background: var(--mb-prep);
+}
+.mb-event:hover {
+  box-shadow: 0 0 0 2px var(--mb-ink);
+}
+.mb-event.is-skipped {
+  color: var(--mb-muted);
+  background: var(--mb-tint);
+}
+.mb-event.is-skipped strong {
+  text-decoration: line-through;
+}
+.mb-event.is-early {
+  box-shadow: inset 0 0 0 2px var(--mb-danger);
+}
+.mb-event.is-early small {
+  color: var(--mb-danger);
+  font-weight: 700;
+}
+.mb-event__time {
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+.mb-event strong {
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+.mb-event small {
+  font-size: 0.82rem;
+}
+.mb-calendar {
+  display: grid;
+  overflow: clip;
+  border: 1px solid var(--mb-line-strong);
+  border-radius: 16px;
+}
+.mb-calendar h3 {
+  display: grid;
+  height: 46px;
+  margin: 0;
+  padding: 0 0.4rem;
+  place-items: center;
+  border-bottom: 1px solid var(--mb-line-strong);
+  font-size: 0.95rem;
+  text-align: center;
+}
+.mb-calendar .is-today h3 {
+  color: #fff;
+  background: var(--mb-ink);
+}
+.mb-calendar__hours {
+  position: relative;
+  margin-top: 46px;
+}
+.mb-calendar__hours span {
+  position: absolute;
+  right: 0.5rem;
+  color: var(--mb-muted);
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  transform: translateY(-50%);
+}
+.mb-calendar__hours span:first-child {
+  transform: none;
+}
+.mb-calendar > section {
+  min-width: 0;
+  border-left: 1px solid var(--mb-line);
+}
+.mb-calendar__day {
+  position: relative;
+  background-image: linear-gradient(var(--mb-line) 1px, transparent 1px);
+  cursor: cell;
+}
+.mb-calendar__day.is-over {
+  background-color: var(--mb-tint);
+}
+.mb-calendar .mb-event {
+  position: absolute;
+  right: 3px;
+  left: 3px;
+  width: auto;
+  cursor: grab;
+}
+.mb-calendar .mb-event:active {
+  cursor: grabbing;
+}
+.mb-calendar .mb-event strong {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 0.86rem;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+.mb-calendar .mb-event--meal .mb-event__time {
+  position: absolute;
+  clip-path: inset(50%);
+}
+.mb-calendar .mb-event--meal strong {
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+.mb-calendar .mb-event--meal small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mb-calendar .mb-event {
+  padding: 0.35rem 0.45rem;
+}
+.mb-day-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mb-day-list > li {
+  display: grid;
+  gap: 0.7rem;
+  grid-template-columns: 74px minmax(0, 1fr);
+  padding: 0.8rem 0;
+  border-top: 1px solid var(--mb-line);
+}
+.mb-day-list h3 {
+  margin: 0.4rem 0 0;
+  font-size: 1rem;
+}
+.mb-day-list .is-today h3 {
+  width: fit-content;
+  height: fit-content;
+  padding: 0.2rem 0.5rem;
+  margin: 0.2rem 0 0 -0.5rem;
+  border-radius: 7px;
+  color: #fff;
+  background: var(--mb-ink);
+}
+.mb-day-list li > div {
+  display: grid;
+  gap: 0.4rem;
+}
+.mb-day-list .mb-quiet {
+  margin: 0.4rem 0;
+}
+.mb-day-list .mb-event {
+  min-height: 52px;
+}
+.mb-batch-card__when {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-top: 0.5rem;
+  color: var(--mb-ink-soft);
+  font-size: 0.92rem;
+}
+.mb-batch-card__when select {
+  min-width: 0;
+  min-height: 44px;
+  flex: 0 1 auto;
+  padding: 0 0.6rem;
+  border: 1px solid var(--mb-line-strong);
+  border-radius: 10px;
+  color: var(--mb-ink);
+  background: var(--mb-surface);
+}
+
+@media (min-width: 760px) {
+  .mb-slot {
+    align-items: start;
+    gap: 1.6rem;
+    grid-template-columns: 118px minmax(0, 1fr);
+  }
+  .mb-slot__time {
+    display: grid;
+    padding-top: 0.8rem;
+  }
+  .mb-slot__time time {
+    font-size: 1.7rem;
+  }
+  .mb-slot__time h2 {
+    font-size: 1.15rem;
+  }
+  .mb-meal:not(.is-eaten) {
+    display: grid;
+    grid-template-columns: minmax(0, 0.85fr) minmax(0, 1fr);
+  }
+  .mb-meal:not(.is-eaten) > .mb-recipe-visual {
+    height: auto;
+    min-height: 330px;
+    align-self: stretch;
+  }
+  .mb-meal:not(.is-eaten) > .mb-recipe-visual img {
+    position: absolute;
+    inset: 0;
+  }
+  .mb-meal__copy {
+    padding: 1.5rem 1.7rem;
+  }
+  .mb-meal__actions .mb-button {
+    flex: 0 0 auto;
+  }
+  .mb-prep {
+    padding: 0.4rem 1.5rem;
+  }
+  .mb-prep__item {
+    grid-template-columns: 96px minmax(0, 1fr);
+  }
+  .mb-prep__item > .mb-recipe-visual--thumb {
+    width: 96px;
+    height: 96px;
+  }
+  .mb-today-more {
+    padding-left: calc(118px + 1.6rem);
+  }
+}
+@media (max-width: 759px) {
+  .mb-page-header .mb-time-chips,
+  .mb-plan-row .mb-time-chips {
+    width: 100%;
+  }
+  .mb-time-chips > div {
+    justify-self: stretch;
+    grid-template-columns: repeat(3, 1fr) 1.45fr;
+  }
+  .mb-time-chips button {
+    padding: 0 0.2rem;
+  }
+}

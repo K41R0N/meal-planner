@@ -1,5 +1,6 @@
 import { perServingNutrition } from './nutrition';
-import { type Filters, type MacroKey, type Nutrition, type Recipe, type SortOrder } from './types';
+import { fitsTime, recipeMinutes } from './household';
+import { type AppState, type Filters, type MacroKey, type Nutrition, type Recipe, type SortOrder } from './types';
 
 const macroKeys: MacroKey[] = ['calories', 'protein', 'carbs', 'fat', 'fiber', 'sugar', 'sodium'];
 
@@ -91,9 +92,10 @@ const sortRecipes = (recipes: Recipe[], order: SortOrder, mode: Filters['nutriti
 
 /**
  * Applies every selected filter conjunctively. Numeric ranges deliberately reject
- * unknown values: an absent macro is not evidence that it meets a threshold.
+ * unknown values: an absent macro is not evidence that it meets a threshold. Pass the
+ * state to let your own timed cooks answer the time filter.
  */
-export const filterRecipes = (recipes: Recipe[], filters: Filters): Recipe[] => {
+export const filterRecipes = (recipes: Recipe[], filters: Filters, state: AppState | null = null): Recipe[] => {
   const filtered = recipes.filter((recipe) => {
     if (filters.search.trim() && !includesNeedle(recipeSearchText(recipe), filters.search)) return false;
     if (filters.role !== 'all' && !recipe.roles.includes(filters.role)) return false;
@@ -105,6 +107,7 @@ export const filterRecipes = (recipes: Recipe[], filters: Filters): Recipe[] => 
     if (filters.excludeIngredients.some((term) =>
       recipe.ingredients.some((ingredient) => includesNeedle(ingredient.name, term)),
     )) return false;
+    if (filters.time && !fitsTime(recipeMinutes(state, recipe)?.total ?? null, filters.time)) return false;
     if (filters.favoritesOnly && !recipe.favorite) return false;
     if (filters.minMealPrep !== undefined
       && (recipe.mealPrepRating === null || recipe.mealPrepRating < filters.minMealPrep)) return false;

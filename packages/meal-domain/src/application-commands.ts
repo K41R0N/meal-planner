@@ -1,10 +1,18 @@
-import { emptyNutrition, type AppState, type Recipe } from './types';
+import { emptyNutrition, mealTypes, type AppState, type MealType, type Recipe } from './types';
 import type { BatchWeek, SwapPreview, SwapRequest } from './experience-types';
 import { experienceEngine as food } from './experience';
 import { batchPlanning as planning, withPlanningDate } from './batch-planner';
-import { purchasePlanning as purchases } from './purchase-list';
+import { fingerprint } from './fingerprint';
+import { purchasePlanning as purchases, unitInfo } from './purchase-list';
+import { kitchenMatches } from './household';
 import { createConsumption } from './nutrition';
 import { validateRecipes, validateState } from './validation';
+import {
+  validateHousehold,
+  validateIngredientRule,
+  validateKitchenItem,
+  validateRating,
+} from './experience-validation';
 import { reconcileToday, resolveCookingContext } from './today-reconciliation';
 import {
   ApplicationError,
@@ -19,6 +27,8 @@ import {
   type ResultOf,
 } from './application-contracts';
 
+export { fingerprint };
+
 /** How many applied operations a snapshot remembers for replay. */
 export const LEDGER_LIMIT = 500;
 
@@ -29,40 +39,6 @@ export const createSnapshot = (state: AppState): ApplicationSnapshot => ({
   ledger: emptyLedger(),
   revision: 0,
 });
-
-/** Two independent 32-bit string hashes (FNV-1a and a multiplicative variant), as hex. */
-const hash64 = (text: string): string => {
-  let a = 0x811c9dc5;
-  let b = 0x9e3779b1;
-  for (let index = 0; index < text.length; index += 1) {
-    const code = text.charCodeAt(index);
-    a = Math.imul(a ^ code, 0x01000193);
-    b = Math.imul(b ^ code, 0x85ebca77);
-    b ^= b >>> 13;
-  }
-  return (a >>> 0).toString(16).padStart(8, '0') + (b >>> 0).toString(16).padStart(8, '0');
-};
-
-/**
- * A compact fingerprint of key-sorted JSON, so property order never changes it and a
- * ledger of large imports stays small. It only compares requests that share an
- * operation ID, which the caller chooses, so a non-cryptographic hash is enough.
- */
-export function fingerprint(value: unknown): string {
-  const sort = (input: unknown): unknown => {
-    if (Array.isArray(input)) return input.map(sort);
-    if (input && typeof input === 'object')
-      return Object.fromEntries(
-        Object.keys(input as Record<string, unknown>)
-          .filter((key) => (input as Record<string, unknown>)[key] !== undefined)
-          .sort()
-          .map((key) => [key, sort((input as Record<string, unknown>)[key])]),
-      );
-    return input;
-  };
-  const text = JSON.stringify(sort(value)) ?? 'undefined';
-  return `${text.length}:${hash64(text)}`;
-}
 
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 /** A real calendar date in YYYY-MM-DD form (rejects shapes such as 2026-13-45). */
@@ -88,14 +64,43 @@ const requireWeek = (state: AppState): BatchWeek => {
 const putWeek = (state: AppState, week: BatchWeek): AppState => {
   const experience = state.experience!;
   const exists = experience.weeks.some((item) => item.id === week.id);
+  const weeks = exists
+    ? experience.weeks.map((item) => (item.id === week.id ? week : item))
+    : [...experience.weeks, week];
+  const planned = new Set(weeks.flatMap((item) => item.uses.map((use) => use.id)));
   return {
     ...state,
     experience: {
       ...experience,
-      weeks: exists
-        ? experience.weeks.map((item) => (item.id === week.id ? week : item))
-        : [...experience.weeks, week],
+      weeks,
       activeWeekId: week.id,
+      // A meal the new plan dropped is chosen again, unless it was already cooked or eaten.
+      dailyChoices: experience.dailyChoices.flatMap((daily) => {
+        if (daily.useId === null || planned.has(daily.useId)) return [daily];
+        return daily.sessionId || daily.batchId || daily.logId ? [{ ...daily, useId: null }] : [];
+      }),
+    },
+  };
+};
+
+/** Today's untouched meals let go of a planned meal that was moved away from them. */
+const followMoves = (state: AppState, before: BatchWeek, after: BatchWeek): AppState => {
+  const place = (week: BatchWeek, id: string | null) => {
+    const use = week.uses.find((item) => item.id === id);
+    return use && `${use.date} ${use.slot}`;
+  };
+  return {
+    ...state,
+    experience: {
+      ...state.experience!,
+      dailyChoices: state.experience!.dailyChoices.filter(
+        (daily) =>
+          daily.sessionId ||
+          daily.batchId ||
+          daily.logId ||
+          place(before, daily.useId) !== `${daily.date} ${daily.slot}` ||
+          place(after, daily.useId) === place(before, daily.useId),
+      ),
     },
   };
 };
@@ -162,7 +167,16 @@ const changed = <T extends CommandType>(state: AppState): Applied<T> => ({
   state,
   result: {} as ResultOf<T>,
 });
-const slotOf = (state: AppState) => state.experience!.preferredSlot;
+const slotOf = (state: AppState, slot?: MealType): MealType => {
+  if (slot === undefined) return state.experience!.preferredSlot;
+  if (!mealTypes.includes(slot))
+    throw new ApplicationError('INVALID_INPUT', 'That is not a supported meal.');
+  return slot;
+};
+const withExperience = (
+  state: AppState,
+  patch: Partial<NonNullable<AppState['experience']>>,
+): AppState => ({ ...state, experience: { ...state.experience!, ...patch } });
 
 const handlers: { [T in CommandType]: Handler<T> } = {
   'today.setSlot': (state, command) =>
@@ -170,16 +184,156 @@ const handlers: { [T in CommandType]: Handler<T> } = {
 
   'today.choose': (state, command, date) =>
     changed(
-      food.chooseToday(state, date, slotOf(state), command.recipeId, {
+      food.chooseToday(state, date, slotOf(state, command.slot), command.recipeId, {
         batchId: command.batchId,
         useId: command.useId,
       }),
     ),
 
-  'today.next': (state, _command, date) => changed(food.nextMeal(state, date, slotOf(state))),
+  'today.next': (state, command, date) =>
+    changed(food.nextMeal(state, date, slotOf(state, command.slot), command.time)),
+
+  'today.setPortions': (state, command, date) => {
+    const slot = slotOf(state, command.slot);
+    const today = food.today(state, date, slot);
+    const linked = state.experience!.weeks.find((week) =>
+      week.uses.some((use) => use.id === today.use?.id),
+    );
+    // A meal from the week shares its batch with other days, so the batch and its groceries
+    // follow. Food that is already cooking or cooked keeps its real amount.
+    const next =
+      linked && today.use && today.status === 'uncooked'
+        ? putWeek(state, planning.changeUsePortions(state, linked, today.use.id, command.portions))
+        : state;
+    return changed(
+      withExperience(food.setPortions(next, date, slot, command.portions), {
+        activeWeekId: state.experience!.activeWeekId,
+      }),
+    );
+  },
+
+  'household.set': (state, command) => {
+    const household = validateHousehold(command.household, 'Household');
+    const slots = household.mealTimes.map((item) => item.slot);
+    const current = state.experience!.preferredSlot;
+    return changed(
+      withExperience(state, {
+        household,
+        preferredSlot: slots.includes(current) ? current : slots[0],
+      }),
+    );
+  },
+
+  'ingredients.setRule': (state, command) => {
+    const rule = validateIngredientRule(
+      {
+        id: command.ruleId,
+        name: command.name,
+        rule: command.rule,
+        addedAt: new Date().toISOString(),
+      },
+      'Ingredient',
+    );
+    const name = rule.name.toLocaleLowerCase();
+    // One rule per food: marking a staple as never replaces the staple.
+    const others = state.experience!.ingredientRules.filter(
+      (item) => item.id !== rule.id && item.name.toLocaleLowerCase() !== name,
+    );
+    return changed(withExperience(state, { ingredientRules: [...others, rule] }));
+  },
+
+  'ingredients.removeRule': (state, command) => {
+    if (!state.experience!.ingredientRules.some((item) => item.id === command.ruleId))
+      throw new ApplicationError('NOT_FOUND', 'That ingredient rule is already gone.');
+    return changed(
+      withExperience(state, {
+        ingredientRules: state.experience!.ingredientRules.filter(
+          (item) => item.id !== command.ruleId,
+        ),
+      }),
+    );
+  },
+
+  'kitchen.save': (state, command) => {
+    if (!Array.isArray(command.items) || command.items.length === 0)
+      throw new ApplicationError('INVALID_INPUT', 'Name at least one kitchen item.');
+    const updatedAt = new Date().toISOString();
+    const kitchen = new Map(state.experience!.kitchen.map((item) => [item.id, item]));
+    let updated = 0;
+    command.items.forEach((raw, index) => {
+      const item = validateKitchenItem({ ...raw, updatedAt }, `Kitchen item ${index + 1}`);
+      if (kitchen.has(item.id)) updated += 1;
+      kitchen.set(item.id, item);
+    });
+    return {
+      state: withExperience(state, { kitchen: [...kitchen.values()] }),
+      result: { added: command.items.length - updated, updated },
+    };
+  },
+
+  'kitchen.remove': (state, command) => {
+    const gone = new Set(command.itemIds);
+    const kitchen = state.experience!.kitchen.filter((item) => !gone.has(item.id));
+    if (kitchen.length === state.experience!.kitchen.length)
+      throw new ApplicationError('NOT_FOUND', 'Those items are not in the kitchen list.');
+    return changed(withExperience(state, { kitchen }));
+  },
+
+  'kitchen.useForBatch': (state, command) => {
+    const batch = state.experience!.batches.find((item) => item.id === command.batchId);
+    if (!batch) throw new ApplicationError('NOT_FOUND', 'That cooked batch could not be found.');
+    const kitchen = new Map(state.experience!.kitchen.map((item) => [item.id, item]));
+    const scale = batch.preparedSourceServings / (batch.recipeSnapshot.baseServings ?? 1);
+    const updatedAt = new Date().toISOString();
+    const used = new Set<string>();
+    const check = new Set<string>();
+    for (const line of batch.recipeSnapshot.ingredients) {
+      const need = unitInfo(line.unit);
+      let wanted = (line.quantity ?? 0) * scale * need.factor;
+      for (const { id } of kitchenMatches(state, line.name)) {
+        const item = kitchen.get(id)!;
+        if (item.quantity === 0) continue;
+        const stock = unitInfo(item.unit);
+        if (line.quantity === null || item.quantity === null || need.key !== stock.key) {
+          check.add(item.name);
+          continue;
+        }
+        if (wanted <= 0) break;
+        const taken = Math.min(wanted, item.quantity * stock.factor);
+        wanted -= taken;
+        const left = item.quantity - taken / stock.factor;
+        kitchen.set(id, {
+          ...item,
+          quantity: Math.max(0, Math.round(left * 1000) / 1000),
+          updatedAt,
+        });
+        used.add(item.name);
+      }
+    }
+    return {
+      state: withExperience(state, { kitchen: [...kitchen.values()] }),
+      result: { used: [...used], check: [...check] },
+    };
+  },
+
+  'recipe.rate': (state, command) => {
+    if (!state.recipes.some((recipe) => recipe.id === command.recipeId))
+      throw new ApplicationError('NOT_FOUND', 'That recipe is no longer in your book.');
+    const rating = validateRating(
+      {
+        stars: command.stars,
+        frequency: command.frequency,
+        updatedAt: new Date().toISOString(),
+      },
+      'Rating',
+    );
+    const ratings = { ...state.experience!.ratings, [command.recipeId]: rating };
+    if (rating.stars === null && rating.frequency === 'normal') delete ratings[command.recipeId];
+    return changed(withExperience(state, { ratings }));
+  },
 
   'cook.start': (state, command, date) => {
-    const slot = slotOf(state);
+    const slot = slotOf(state, command.slot);
     let working = state;
     const recipe = state.recipes.find((item) => item.id === command.recipeId);
     if (!recipe) throw new ApplicationError('NOT_FOUND', 'That recipe is no longer in your book.');
@@ -188,6 +342,24 @@ const handlers: { [T in CommandType]: Handler<T> } = {
       working = {
         ...working,
         recipes: working.recipes.map((item) => (item.id === updated.id ? updated : item)),
+      };
+    }
+    if (command.ahead) {
+      const week = command.weekId
+        ? working.experience!.weeks.find((item) => item.id === command.weekId)
+        : activeWeek(working);
+      const running = working.experience!.sessions.find(
+        (session) => session.recipeId === command.recipeId && !session.finishedAt,
+      );
+      if (running) return { state: working, result: { sessionId: running.id, resumed: true } };
+      return {
+        state: food.startAhead(working, command.recipeId, command.sourceServings, {
+          id: command.sessionId,
+          weekId: week?.choices.some((choice) => choice.recipeId === command.recipeId)
+            ? week.id
+            : null,
+        }),
+        result: { sessionId: command.sessionId, resumed: false },
       };
     }
     const alreadyRunning = working.experience!.sessions.some(
@@ -225,6 +397,7 @@ const handlers: { [T in CommandType]: Handler<T> } = {
     const resolved = resolveCookingContext(working, {
       recipeId: command.recipeId,
       date,
+      slot,
       ...(!command.extraBatch ? { weekId: command.weekId, choiceId: command.choiceId } : {}),
     });
     const next = resolved.sessionId
@@ -292,7 +465,35 @@ const handlers: { [T in CommandType]: Handler<T> } = {
         }),
       },
     };
-    const slot = slotOf(state);
+    if (session.choiceId === null) {
+      // Cooked ahead: only a meal planned from this batch today picks it up.
+      const ready = completed
+        .experience!.weeks.find((item) => item.id === session.weekId)
+        ?.choices.find((choice) => choice.readyBatchId === batch.id);
+      const uses = new Set(
+        completed
+          .experience!.weeks.flatMap((item) => item.uses)
+          .filter((use) => use.choiceId === ready?.id)
+          .map((use) => use.id),
+      );
+      for (const daily of completed.experience!.dailyChoices)
+        if (
+          daily.date === date &&
+          daily.useId !== null &&
+          uses.has(daily.useId) &&
+          daily.batchId === null &&
+          daily.logId === null
+        )
+          completed = food.chooseToday(completed, date, daily.slot, batch.recipeId, {
+            batchId: batch.id,
+            useId: daily.useId,
+          });
+      return { state: completed, result: { batchId: batch.id, alreadyFinished: false } };
+    }
+    const slot =
+      state.experience!.dailyChoices.find(
+        (choice) => choice.id === session.choiceId && choice.date === date,
+      )?.slot ?? slotOf(state);
     const week = completed.experience!.weeks.find((item) => item.id === session.weekId);
     const use = week?.uses.find(
       (item) =>
@@ -311,9 +512,10 @@ const handlers: { [T in CommandType]: Handler<T> } = {
   },
 
   'food.consume': (state, command, date) => {
-    const today = food.today(state, date, slotOf(state));
+    const today = food.today(state, date, slotOf(state, command.slot));
     return {
       state: food.consume(state, command.batchId, command.units, command.date, command.logId, {
+        yours: command.yours,
         ...(command.date === date
           ? { dailyChoiceId: today.choice?.id, useId: command.useId ?? undefined }
           : {}),
@@ -475,16 +677,15 @@ const handlers: { [T in CommandType]: Handler<T> } = {
       ),
     ),
 
-  'week.moveUse': (state, command) =>
-    changed(
-      putWeek(
-        state,
-        planning.changeUse(state, requireWeek(state), command.useId, {
-          date: command.date,
-          slot: command.slot,
-        }),
-      ),
-    ),
+  'week.moveUse': (state, command, date) => {
+    const week = requireWeek(state);
+    const moved = planning.changeUse(state, week, command.useId, {
+      date: command.date,
+      slot: command.slot,
+    });
+    const next = followMoves(putWeek(state, moved), week, moved);
+    return changed(moved.confirmed ? reconcileToday(next, date, 'confirm') : next);
+  },
 
   'week.skipUse': (state, command) =>
     changed(
@@ -493,6 +694,30 @@ const handlers: { [T in CommandType]: Handler<T> } = {
         planning.changeUse(state, requireWeek(state), command.useId, { skipped: command.skipped }),
       ),
     ),
+
+  'week.assignWindow': (state, command) =>
+    changed(
+      putWeek(
+        state,
+        planning.assignWindow(state, requireWeek(state), command.choiceId, command.windowId),
+      ),
+    ),
+
+  'week.addWindow': (state, command) =>
+    changed(
+      putWeek(
+        state,
+        planning.addWindow(state, requireWeek(state), {
+          id: command.windowId,
+          date: command.date,
+          startTime: command.startTime,
+          availableMinutes: command.availableMinutes,
+        }),
+      ),
+    ),
+
+  'week.removeWindow': (state, command) =>
+    changed(putWeek(state, planning.removeWindow(state, requireWeek(state), command.windowId))),
 
   'week.moveWindow': (state, command) =>
     changed(
@@ -729,7 +954,7 @@ export function executeCommand<C extends ApplicationCommand>(
       const result = handler(previous, command as unknown as CommandOf<C['type']>, context.date);
       let normalized = food.ensureState(result.state);
       normalized = preserveGroceryChanges(previous, normalized);
-      normalized = food.ensureToday(normalized, context.date, normalized.experience!.preferredSlot);
+      normalized = food.ensureDay(normalized, context.date);
       return [result, normalized] as const;
     });
   } catch (error) {

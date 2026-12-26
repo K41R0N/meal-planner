@@ -2,7 +2,7 @@
 
 ## Scope and source of truth
 
-Mealbook uses an Atlantic/oyster/citrus card system for a personal, Today-first recipe book. This reference records the interaction and visual patterns that already exist in the web application; it does not prescribe a redesigned UI or introduce new screens. The approved direction is in `DESIGN.md`. The implemented evidence is primarily in:
+Mealbook uses a recipe-card system for a personal, Today-first recipe book. This reference records the interaction and visual patterns that already exist in the web application; it does not prescribe a redesigned UI or introduce new screens. The approved direction is in `DESIGN.md`. The implemented evidence is primarily in:
 
 - `apps/web/src/experience/controls.tsx` — shared labeled button, dialog, image treatment, and `RecipeCard`.
 - `apps/web/src/experience/MealbookUI.tsx` — primary navigation, Today card, cooking surface, support rails, and dialogs.
@@ -15,18 +15,7 @@ A private Storyteller/Pip Decks reference was optional read-only inspiration for
 
 The `.mealbook-ui` scope defines the production tokens. Use the existing variables rather than sampling arbitrary colors from screenshots.
 
-| Role | Token/value | Implemented use |
-| --- | --- | --- |
-| Structural ink and selected navigation | `--mb-atlantic: #16425a` | Heading text, desktop rail, active controls |
-| Quiet page ground | `--mb-oyster: #f2f7f7` | App background and dialog surface |
-| Reading/card surface | `--mb-white: #ffffff` | Recipe cards, fields, rails |
-| One primary action | `--mb-citrus: #f4b743` | Main `LabelledButton`, focus outline, active mobile nav edge |
-| Supporting text | `--mb-muted: #5b7483` | Source, time, hints, secondary explanation |
-| Divider/control line | `--mb-line: #c9dce1` | Fields, card edges, lists |
-| Positive state | `--mb-ready: #176b52` / `--mb-ready-soft` | Ready portions and confirmed fit |
-| Caution state | `--mb-warn: #805817` / `--mb-warn-soft` | Missing source facts and review warnings |
-
-General Sans is used when its permitted self-hosted binaries are available, followed by platform sans-serif fallbacks. Amounts, macro facts, timers, and shopping quantities opt into tabular numerals. The shared radius is `18px`; recipe cards use a slightly tighter `15px` radius. The visual goal is tactile and calm, not skeuomorphic: shallow Atlantic-tinted shadows, restrained border changes on hover, one citrus primary action, and no decorative flipping.
+The colors, fonts and their roles are listed in [DESIGN.md](../../DESIGN.md). The values live in `apps/web/src/styles.css`. Amounts, macros, timers and shopping quantities use tabular numbers.
 
 ## Card anatomy
 
@@ -35,9 +24,8 @@ General Sans is used when its permitted self-hosted binaries are available, foll
 `RecipeCard` in `controls.tsx` is a semantic `<article>` whose main open action is a real button. Its reading order is deliberate:
 
 1. **Visual** — an actual source thumbnail, an explicitly labeled illustrative cover, or a typographic fallback; never substitute a stock dish image for a creator’s thumbnail.
-2. **Optional state band** — status and portion count only when there is a meaningful state, such as ready food.
-3. **Identity** — two-line-clamped recipe title.
-4. **Decision facts** — source prep/cook time, or the explicit `Time not confirmed` fallback; up to calories and protein only when known.
+2. **Identity** — two-line-clamped recipe title.
+3. **Decision facts** — time first, with stars when rated, then calories, protein, carbs and fat. Estimated times say “About”.
 5. **Nutrition basis** — displayed as per recipe serving only when the card’s normalized nutrition supports it.
 6. **Quiet provenance** — creator credit, source name, or `Personal recipe`.
 7. **Optional secondary action** — rendered outside the primary open button so controls do not nest.
@@ -58,7 +46,7 @@ Support rails, batch cards, filters, schedule tiles, cooking timers, and empty s
 
 ### Navigation and responsive layout
 
-There are four primary destinations: Today, My week, Recipe book, and Shop. `PrimaryNav` renders all four with both an icon and a text label. On small screens it becomes a fixed four-item bottom bar (`.mb-mobile-nav`) with safe-area padding and a citrus active edge. At `760px` and above, it becomes a fixed 225px Atlantic rail (`.mb-rail`) with the same labels and current-page state. The information architecture does not change at the breakpoint.
+There are five primary destinations: Today, Week, Recipes, Shop and Kitchen. `PrimaryNav` renders all five with both an icon and a text label. On small screens it becomes a fixed four-item bottom bar (`.mb-mobile-nav`) with safe-area padding and a citrus active edge. At `760px` and above, it becomes a fixed 225px Atlantic rail (`.mb-rail`) with the same labels and current-page state. The information architecture does not change at the breakpoint.
 
 The card geometry adapts rather than stretching a phone mockup. Recipe cards are two columns by default, one below `430px`, three at `760px`, and four at `1160px`. The desktop Today view becomes a card plus support rail, with the large recipe visual spanning the card’s left side. Cooking becomes a work area with a sticky supporting rail. At phone widths, Today constrains the visual height so the action remains in reach above the bottom navigation.
 
@@ -70,7 +58,7 @@ The app treats cancellation and recovery as normal. Import drafts remain in sess
 
 ## Accessibility and evidence rules
 
-- `.mb-skip-link` reaches the main content on first focus. `:focus-visible` uses a 3px citrus outline with offset; focus is not replaced by hover styling.
+- `.mb-skip-link` reaches the main content on first focus. `:focus-visible` uses a 3px ink outline with offset; focus is not replaced by hover styling.
 - Forms use labels, hints, input modes for numeric/url entry, and `role="alert"` for errors. Dialogs use native `<dialog>` with `aria-labelledby`; import and cooking updates use appropriate live regions.
 - Tap targets are at least 44px for icon and field controls, while main buttons are 46px. No color alone expresses selection: navigation, chips, source labels, and state bands include text.
 - `@media (prefers-reduced-motion: reduce)` reduces transitions, animation duration, and scroll behavior without hiding information.

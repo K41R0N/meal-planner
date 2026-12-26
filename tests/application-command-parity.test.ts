@@ -19,14 +19,22 @@ import {
 
 const DATE = '2026-10-26';
 const KNOWN = 'youtube:icQDSc0Zj4c'; // per-serving nutrition, 4 servings
-const UNKNOWN = 'youtube:vAJkxs0_lzw'; // calories unknown, 4 servings
+const UNKNOWN = 'no-calories'; // the same recipe with its calories left out
 
+const bank = validateRecipes(
+  JSON.parse(fs.readFileSync('apps/web/public/data/recipe-bank.json', 'utf8')),
+);
 const seeded = (): AppState =>
   food.ensureToday(
     food.ensureState({
       version: 1,
-      recipes: validateRecipes(
-        JSON.parse(fs.readFileSync('apps/web/public/data/recipe-bank.json', 'utf8')),
+      recipes: bank.flatMap((recipe) =>
+        recipe.id === KNOWN
+          ? [
+              recipe,
+              { ...recipe, id: UNKNOWN, nutrition: { ...recipe.nutrition, calories: null } },
+            ]
+          : [recipe],
       ),
       plans: [],
       activePlanId: null,
@@ -49,6 +57,7 @@ const send = <C extends ApplicationCommand>(snapshot: ApplicationSnapshot, comma
 
 const cookAndFinish = (recipeId: string, elapsedMinutes?: number) => {
   let snapshot = createSnapshot(seeded());
+  snapshot = send(snapshot, { type: 'today.setSlot', slot: 'dinner' }).snapshot;
   const started = send(snapshot, {
     type: 'cook.start',
     sessionId: 'cook-1',

@@ -1,4 +1,5 @@
 import { buildShoppingList } from './shopping';
+import { emptyExperience, isStaple, kitchenMatches } from './household';
 import type { PurchasePlanningAPI } from './experience-api';
 import type {
   BatchChoice,
@@ -29,24 +30,6 @@ const now = (): string => new Date().toISOString();
 const legacyTimestamp = '1970-01-01T00:00:00.000Z';
 const epsilon = 1e-9;
 
-const emptyExperience = (): ExperienceState => ({
-  version: 1,
-  dailyChoices: [],
-  sessions: [],
-  batches: [],
-  weeks: [],
-  activeWeekId: null,
-  oneOffs: [],
-  recipeProfiles: {},
-  purchaseMatches: [],
-  groceryCoverage: {},
-  purchases: [],
-  manualItems: [],
-  lastPlanRequest: null,
-  groceryChanges: {},
-  aisleOverrides: {},
-  preferredSlot: 'dinner',
-});
 const experienceFor = (state: AppState): ExperienceState => state.experience ?? emptyExperience();
 
 const cloneRecipe = (recipe: Recipe): Recipe => ({
@@ -137,7 +120,7 @@ interface UnitInfo {
   key: string;
   factor: number;
 }
-const unitInfo = (unit: string | null): UnitInfo => {
+export const unitInfo = (unit: string | null): UnitInfo => {
   if (!unit || !unit.trim()) return { unit: null, key: 'count', factor: 1 };
   const value = normalize(unit).replace(/\.$/, '');
   if (value === 'g' || value === 'gram' || value === 'grams')
@@ -665,12 +648,53 @@ const coverageFor = (
   );
 };
 
+const homeStock = (
+  state: AppState,
+  name: string,
+  needed: number | null,
+  unit: string | null,
+  /** What earlier lines of the same list already use, so nothing at home is counted twice. */
+  promised: Map<string, number>,
+): PurchaseItem['atHome'] => {
+  const listed = kitchenMatches(state, name);
+  if (listed.length === 0)
+    return isStaple(state, name) ? { kind: 'staple', text: 'You always keep this' } : null;
+  const left = listed.filter((entry) => entry.quantity !== 0);
+  if (left.length === 0) return null;
+  if (
+    left.some((entry) => entry.quantity === null) ||
+    new Set(left.map((entry) => entry.unit)).size > 1
+  )
+    return { kind: 'some', text: 'You have some' };
+  const item = {
+    unit: left[0].unit,
+    quantity: left.reduce((sum, entry) => sum + entry.quantity!, 0),
+  };
+  const stock = unitInfo(item.unit);
+  const want = unitInfo(unit);
+  const id = left.map((entry) => entry.id).join('|');
+  const free = item.quantity * stock.factor - (promised.get(id) ?? 0);
+  if (free <= epsilon) return null;
+  const have = `You have ${formatNumber(free / stock.factor)}${item.unit ? ` ${item.unit}` : ''}${promised.has(id) ? ' more' : ''}`;
+  if (needed === null || stock.key !== want.key) return { kind: 'some', text: have };
+  const wanted = needed * want.factor;
+  if (wanted > epsilon) promised.set(id, (promised.get(id) ?? 0) + Math.min(wanted, free));
+  const short = wanted - free;
+  return short <= epsilon
+    ? { kind: 'enough', text: have }
+    : {
+        kind: 'some',
+        text: `${have}, buy ${formatNumber(short / want.factor)}${unit ? ` ${unit}` : ''}`,
+      };
+};
+
 const materialize = (
   state: AppState,
   experience: ExperienceState,
   week: BatchWeek | null,
   group: PurchaseGroup,
   scopeId: string,
+  promised: Map<string, number>,
 ): PurchaseItem => {
   const key = `${scopeId}:${group.originalKey}`;
   const coverage = coverageFor(experience, state, week, scopeId, group);
@@ -726,6 +750,7 @@ const materialize = (
     changedFrom:
       experience.groceryChanges[key] ?? experience.groceryChanges[group.originalKey] ?? null,
     coverage,
+    atHome: homeStock(state, group.name, remainingQuantity ?? group.quantity, group.unit, promised),
     contributions: group.contributions,
     intentionIds: [...group.intentionIds],
     notes: [...group.notes],
@@ -794,9 +819,10 @@ const buildList = (state: AppState, requestedWeek?: BatchWeek | null): PurchaseL
   const purchasable = rawGroups.filter((group) => group.manual || !plainTapWater(group.name));
   const matched = mergeApprovedMatches(purchasable, experience.purchaseMatches);
   const manualById = new Map(experience.manualItems.map((item) => [item.id, item]));
+  const promised = new Map<string, number>();
   const items = matched
     .map((group) => {
-      const item = materialize(state, experience, week, group, scopeId);
+      const item = materialize(state, experience, week, group, scopeId, promised);
       const manualId = group.manual ? group.intentionIds[0] : null;
       if (manualId && manualById.get(manualId)?.checked)
         return { ...item, covered: true, remainingQuantity: 0, remainingText: 'Covered' };
@@ -808,7 +834,9 @@ const buildList = (state: AppState, requestedWeek?: BatchWeek | null): PurchaseL
         left.name.localeCompare(right.name) ||
         left.key.localeCompare(right.key),
     );
-  const excluded = water.map((group) => materialize(state, experience, week, group, scopeId));
+  const excluded = water.map((group) =>
+    materialize(state, experience, week, group, scopeId, promised),
+  );
   for (const intent of fulfilled)
     excluded.push({
       key: `${scopeId}:fulfilled:${intent.id}`,
@@ -823,6 +851,7 @@ const buildList = (state: AppState, requestedWeek?: BatchWeek | null): PurchaseL
       needsReview: false,
       changedFrom: null,
       coverage: null,
+      atHome: null,
       contributions: [
         {
           intentionId: intent.id,

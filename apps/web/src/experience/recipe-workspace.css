@@ -47,8 +47,8 @@
   padding: 0.46rem 0.52rem;
   border: 1px solid var(--mb-line);
   border-radius: 9px;
-  color: var(--mb-atlantic);
-  background: var(--mb-white);
+  color: var(--mb-ink);
+  background: var(--mb-surface);
 }
 
 .mb-workspace-disclosure-panel {
@@ -67,7 +67,7 @@
   padding: 0.7rem;
   border-radius: 10px;
   color: var(--mb-ink-soft);
-  background: #edf5f6;
+  background: var(--mb-tint);
   font-size: 0.8rem;
 }
 
@@ -76,7 +76,7 @@
 }
 
 .mb-workspace-macro-baseline b {
-  color: var(--mb-atlantic);
+  color: var(--mb-ink);
 }
 
 .mb-workspace-nutrition-editor {
@@ -116,8 +116,8 @@
   margin: 0 0 1rem;
   padding: 0.8rem 1rem;
   background: #fff0e8;
-  color: #762c1d;
-  border: 1px solid #c48e79;
+  color: var(--mb-danger);
+  border: 1px solid var(--mb-danger);
   border-radius: 12px;
 }
 .mb-all-macros {

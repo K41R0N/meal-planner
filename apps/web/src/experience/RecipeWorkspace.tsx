@@ -1,6 +1,15 @@
 import { BookOpen, ChevronDown, Search, SlidersHorizontal } from 'lucide-react';
 import { useDeferredValue, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { filterRecipes } from '@domain/catalog';
+import {
+  blockedBy,
+  missingDetails,
+  ratingOf,
+  recipeMinutes,
+  standingOf,
+  usableRecipes,
+  type RecipeStanding,
+} from '@domain/household';
 import { perServingNutrition } from '@domain/nutrition';
 import {
   defaultFilters,
@@ -25,14 +34,14 @@ import {
   parseIngredientText,
 } from '../components/shared';
 import type { MealbookUIProps } from '../mealbook-contract';
-import { LabelledButton, RecipeCard } from './controls';
+import { LabelledButton, RecipeCard, TimeChips, minutesText, timeWords } from './controls';
 import './recipe-workspace.css';
 
 const macroKeys: MacroKey[] = ['calories', 'protein', 'carbs', 'fat', 'fiber', 'sugar', 'sodium'];
 
 const PAGE_SIZE = 24;
 
-type BookTab = 'all' | 'favorites' | 'week';
+type BookTab = 'all' | 'favorites' | 'week' | RecipeStanding;
 
 type RangeText = Record<MacroKey, { min: string; max: string }>;
 
@@ -57,6 +66,9 @@ interface EditDraft {
   ingredients: string;
   steps: string;
   yieldText: string;
+  prep: string;
+  cook: string;
+  wait: string;
   mealPrepRating: string;
   mealPrepNotes: string;
   nutrition: Record<MacroKey, string>;
@@ -216,6 +228,9 @@ const editDraftFromRecipe = (recipe: Recipe): EditDraft => ({
   ingredients: ingredientEditorText(recipe),
   steps: recipe.steps.join('\n'),
   yieldText: numberText(recipe.baseServings),
+  prep: numberText(recipe.prepMinutes),
+  cook: numberText(recipe.cookMinutes),
+  wait: numberText(recipe.waitMinutes ?? 0),
   mealPrepRating: numberText(recipe.mealPrepRating),
   mealPrepNotes: recipe.mealPrepNotes,
   nutrition: nutritionText(perServingNutrition(recipe)),
@@ -233,15 +248,18 @@ const profileDraftFromProfile = (profile: RecipeProfile): ProfileDraft => ({
   notes: profile.notes,
 });
 
-const tabLabel = (tab: BookTab): string => {
-  if (tab === 'favorites') return 'Favorites';
-  if (tab === 'week') return 'In my week';
-  return 'All';
-};
+/** Recipes that are not planned or suggested, and why. Each shows only while it holds something. */
+const setAside: Array<[RecipeStanding, string]> = [
+  ['needs-details', 'Needs details'],
+  ['removed', 'Removed'],
+  ['blocked', 'Never-use foods'],
+];
 
 const filterSummary = (filters: Filters): string[] => {
   const summary: string[] = [];
   if (filters.role !== 'all') summary.push(humanRole(filters.role));
+  if (filters.time)
+    summary.push(filters.time === 'over60' ? 'over an hour' : `within ${timeWords[filters.time]}`);
   if (filters.tags.length) summary.push(`tags: ${filters.tags.join(', ')}`);
   if (filters.categories.length) summary.push(`categories: ${filters.categories.join(', ')}`);
   if (filters.includeIngredients.length)
@@ -330,16 +348,33 @@ export function EnhancedRecipeBook({
     [deferredSearch, model.filters],
   );
   const filtered = useMemo(() => {
-    const domainFiltered = filterRecipes(model.state.recipes, effectiveFilters);
+    const pool = setAside.some(([standing]) => standing === tab)
+      ? model.state.recipes.filter((recipe) => standingOf(model.state, recipe) === tab)
+      : usableRecipes(model.state);
+    const domainFiltered = filterRecipes(pool, effectiveFilters, model.state);
     const weekRecipeIds = new Set(model.week?.choices.map((choice) => choice.recipeId) ?? []);
     return domainFiltered.filter((recipe) => {
       if (tab === 'favorites') return recipe.favorite;
       if (tab === 'week') return weekRecipeIds.has(recipe.id);
       return true;
     });
-  }, [effectiveFilters, model.state.recipes, model.week, tab]);
+  }, [effectiveFilters, model.state, model.week, tab]);
 
   useEffect(() => setShown(PAGE_SIZE), [model.filters, tab]);
+
+  const asideCounts = useMemo(() => {
+    const counts = new Map<RecipeStanding, number>();
+    for (const recipe of model.state.recipes) {
+      const standing = standingOf(model.state, recipe);
+      counts.set(standing, (counts.get(standing) ?? 0) + 1);
+    }
+    return counts;
+  }, [model.state]);
+  // The group just emptied, so there is nothing left to stand in.
+  useEffect(() => {
+    if (setAside.some(([standing]) => standing === tab) && !asideCounts.get(tab as RecipeStanding))
+      setTab('all');
+  }, [asideCounts, tab]);
 
   const patchSearch = (search: string) => {
     dispatch({ type: 'SET_FILTERS', filters: { ...model.filters, search } });
@@ -410,13 +445,30 @@ export function EnhancedRecipeBook({
     }
   };
 
+  const usedRoles = useMemo(
+    () => new Set(model.state.recipes.flatMap((recipe) => recipe.roles)),
+    [model.state.recipes],
+  );
+  const minutesFor = (recipe: Recipe): string | null => {
+    const minutes = recipeMinutes(model.state, recipe);
+    return minutes?.source === 'yours' ? minutesText(minutes.total) : null;
+  };
+  const noteFor = (recipe: Recipe): string | undefined => {
+    if (tab === 'needs-details') return `Add its ${missingDetails(recipe).join(', ')}`;
+    if (tab === 'blocked') return `Uses ${blockedBy(model.state, recipe).join(', ')}`;
+    return undefined;
+  };
   const activeSummary = filterSummary(model.filters);
 
   return (
     <section className="mb-page mb-book" aria-labelledby="book-heading">
       <header className="mb-page-header">
         <div>
-          <h1 id="book-heading">Recipe book</h1>
+          <h1 id="book-heading">Recipes</h1>
+          <p>
+            {asideCounts.get('ready') ?? 0} to cook from, every one with its time, calories and
+            macros.
+          </p>
         </div>
         <div className="mb-header-actions">
           <LabelledButton
@@ -457,8 +509,19 @@ export function EnhancedRecipeBook({
           <SlidersHorizontal size={17} aria-hidden="true" /> {advancedOpen ? 'Close' : 'Filters'}
         </button>
       </div>
+      <TimeChips
+        label="Time to cook"
+        value={model.filters.time}
+        onChange={(time) => dispatch({ type: 'SET_FILTERS', filters: { ...model.filters, time } })}
+      />
       <div className="mb-chip-row mb-quick-filters" role="group" aria-label="Quick filters">
-        {(['all', 'favorites', 'week'] as const).map((value) => (
+        {(
+          [
+            ['all', 'All'],
+            ['favorites', 'Favorites'],
+            ['week', 'In my week'],
+          ] as const
+        ).map(([value, label]) => (
           <button
             key={value}
             type="button"
@@ -466,23 +529,38 @@ export function EnhancedRecipeBook({
             className={tab === value ? 'is-active' : ''}
             onClick={() => setTab(value)}
           >
-            {tabLabel(value)}
+            {label}
           </button>
         ))}
-        {mealTypes.map((role) => {
-          const active = model.filters.role === role;
-          return (
+        {mealTypes
+          .filter((role) => usedRoles.has(role))
+          .map((role) => {
+            const active = model.filters.role === role;
+            return (
+              <button
+                key={role}
+                type="button"
+                aria-pressed={active}
+                className={active ? 'is-active' : ''}
+                onClick={() => setRole(active ? 'all' : role)}
+              >
+                {humanRole(role)}
+              </button>
+            );
+          })}
+        {setAside
+          .filter(([standing]) => asideCounts.get(standing))
+          .map(([standing, label]) => (
             <button
-              key={role}
+              key={standing}
               type="button"
-              aria-pressed={active}
-              className={active ? 'is-active' : ''}
-              onClick={() => setRole(active ? 'all' : role)}
+              aria-pressed={tab === standing}
+              className={tab === standing ? 'is-active' : ''}
+              onClick={() => setTab(tab === standing ? 'all' : standing)}
             >
-              {humanRole(role)}
+              {label} ({asideCounts.get(standing)})
             </button>
-          );
-        })}
+          ))}
       </div>
 
       {advancedOpen && (
@@ -714,6 +792,9 @@ export function EnhancedRecipeBook({
             <RecipeCard
               key={recipe.id}
               recipe={recipe}
+              stars={ratingOf(model.state, recipe.id)?.stars ?? null}
+              time={minutesFor(recipe)}
+              note={noteFor(recipe)}
               onOpen={() => dispatch({ type: 'OPEN_RECIPE', recipeId: recipe.id })}
             />
           ))}
@@ -763,6 +844,9 @@ function ManualRecipeForm({
   const [steps, setSteps] = useState('');
   const [yieldText, setYieldText] = useState('');
   const [roles, setRoles] = useState<MealType[]>([]);
+  const [prep, setPrep] = useState('');
+  const [cook, setCook] = useState('');
+  const [macros, setMacros] = useState({ calories: '', protein: '', carbs: '', fat: '' });
   const [error, setError] = useState('');
 
   const toggleRole = (role: MealType) =>
@@ -781,6 +865,19 @@ function ManualRecipeForm({
       if (!name.trim() || !method.length) {
         throw new Error('Add a title, at least one ingredient, and one method step.');
       }
+      if (!roles.length) throw new Error('Choose at least one meal it suits.');
+      const required = (raw: string, label: string): number => {
+        const value = parseOptionalNumber(raw, label);
+        if (value === null) throw new Error(`${label} is needed before a recipe can be planned.`);
+        return value;
+      };
+      const nutrition: Nutrition = {
+        ...emptyNutrition(),
+        calories: required(macros.calories, 'Calories'),
+        protein: required(macros.protein, 'Protein'),
+        carbs: required(macros.carbs, 'Carbs'),
+        fat: required(macros.fat, 'Fat'),
+      };
       const recipe: Recipe = {
         id: makeId('recipe'),
         name: name.trim(),
@@ -789,20 +886,18 @@ function ManualRecipeForm({
         categories: [],
         ingredients: parsedIngredients,
         steps: method,
-        baseServings: parseOptionalNumber(yieldText, 'Yield / servings', {
-          minimum: Number.EPSILON,
-        }),
-        nutrition: emptyNutrition(),
-        reportedNutrition: emptyNutrition(),
-        nutritionBasis: 'not_stated',
+        baseServings: parsePositiveNumber(yieldText, 'Servings'),
+        nutrition,
+        reportedNutrition: nutrition,
+        nutritionBasis: 'per_serving',
         sourceUrl: null,
         sourceName: 'Personal recipe',
         creatorCredit: null,
         viewCount: null,
         viewCountAt: null,
         image: null,
-        prepMinutes: null,
-        cookMinutes: null,
+        prepMinutes: required(prep, 'Prep time'),
+        cookMinutes: required(cook, 'Cooking time'),
         mealPrepRating: null,
         mealPrepNotes: '',
         dataGaps: [],
@@ -828,7 +923,7 @@ function ManualRecipeForm({
       <header>
         <h2>Write a recipe</h2>
         <p>
-          Start with what you need to cook and shop. Nutrition and organization can be added later.
+          It needs its time, servings, calories and macros, so it can be planned like the others.
         </p>
       </header>
       {error && (
@@ -841,11 +936,9 @@ function ManualRecipeForm({
         <input value={name} onChange={(event) => setName(event.target.value)} required />
       </label>
       <fieldset className="mb-fieldset">
-        <legend>
-          Meal roles <small>Optional</small>
-        </legend>
+        <legend>Good for</legend>
         <div className="mb-chip-row mb-workspace-chip-row">
-          {mealTypes.map((role) => (
+          {mealTypes.slice(0, 5).map((role) => (
             <button
               type="button"
               key={role}
@@ -882,18 +975,47 @@ function ManualRecipeForm({
           required
         />
       </label>
-      <label className="mb-field">
-        <span>
-          Yield / servings <small>Optional</small>
-        </span>
-        <input
-          type="text"
-          inputMode="decimal"
-          value={yieldText}
-          onChange={(event) => setYieldText(event.target.value)}
-          placeholder="Unknown"
-        />
-      </label>
+      <div className="mb-number-fields">
+        {(
+          [
+            ['Servings', yieldText, setYieldText],
+            ['Prep, minutes', prep, setPrep],
+            ['Cooking, minutes', cook, setCook],
+          ] as const
+        ).map(([label, value, set]) => (
+          <label className="mb-field" key={label}>
+            <span>{label}</span>
+            <input
+              type="text"
+              inputMode="decimal"
+              value={value}
+              onChange={(event) => set(event.target.value)}
+              required
+            />
+          </label>
+        ))}
+      </div>
+      <fieldset className="mb-fieldset">
+        <legend>For one serving</legend>
+        <div className="mb-number-fields">
+          {(['calories', 'protein', 'carbs', 'fat'] as const).map((key) => (
+            <label className="mb-field" key={key}>
+              <span>
+                {macroLabels[key]} <small>{macroUnits[key]}</small>
+              </span>
+              <input
+                type="text"
+                inputMode="decimal"
+                value={macros[key]}
+                onChange={(event) =>
+                  setMacros((current) => ({ ...current, [key]: event.target.value }))
+                }
+                required
+              />
+            </label>
+          ))}
+        </div>
+      </fieldset>
       <footer>
         <LabelledButton className="mb-button--quiet" onClick={onDone}>
           Cancel
@@ -927,7 +1049,7 @@ export function RecipeEditForm({
     setInitialIngredientText(ingredientEditorText(recipe));
     setNutritionReviewed(false);
     setOrganizationOpen(false);
-    setNutritionOpen(false);
+    setNutritionOpen(missingDetails(recipe).some((item) => item in emptyNutrition()));
     setError('');
   }, [recipe.id]);
 
@@ -974,6 +1096,9 @@ export function RecipeEditForm({
           .map((step) => step.trim())
           .filter(Boolean),
         baseServings,
+        prepMinutes: parseOptionalNumber(draft.prep, 'Prep time'),
+        cookMinutes: parseOptionalNumber(draft.cook, 'Cooking time'),
+        waitMinutes: parseOptionalNumber(draft.wait, 'Waiting time') ?? 0,
         mealPrepRating,
         mealPrepNotes: draft.mealPrepNotes,
         ...(nutritionReviewed
@@ -1068,20 +1193,29 @@ export function RecipeEditForm({
           />
         </label>
       </div>
-      <label className="mb-field">
-        <span>
-          Yield / servings <small>Leave blank if unknown.</small>
-        </span>
-        <input
-          type="text"
-          inputMode="decimal"
-          value={draft.yieldText}
-          onChange={(event) =>
-            setDraft((current) => ({ ...current, yieldText: event.target.value }))
-          }
-          placeholder="Unknown"
-        />
-      </label>
+      <div className="mb-number-fields">
+        {(
+          [
+            ['Servings', 'yieldText'],
+            ['Prep, minutes', 'prep'],
+            ['Cooking, minutes', 'cook'],
+            ['Waiting, minutes', 'wait'],
+          ] as const
+        ).map(([label, key]) => (
+          <label className="mb-field" key={key}>
+            <span>{label}</span>
+            <input
+              type="text"
+              inputMode="decimal"
+              value={draft[key]}
+              onChange={(event) =>
+                setDraft((current) => ({ ...current, [key]: event.target.value }))
+              }
+              placeholder="Not known"
+            />
+          </label>
+        ))}
+      </div>
       <label className="mb-field">
         <span>
           Ingredients{' '}

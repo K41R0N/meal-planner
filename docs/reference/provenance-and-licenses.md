@@ -10,12 +10,14 @@ This inventory describes the repository’s known categories and their handling.
 
 | Category | Repository location / evidence | Current treatment | Rights and publishing posture |
 | --- | --- | --- | --- |
-| Application recipe seed | `apps/web/public/data/recipe-bank.json` | 119 app records: 100 historical source records and 19 original collection records | Recipe facts retain links, credits, evidence, gaps, and nulls. The seed is not a blanket right to republish creator descriptions, videos, names, or commercial recipes. |
+| Application recipe seed | `apps/web/public/data/recipe-bank.json` | 80 app records: 77 historical source records and 3 original collection records; missing figures are estimated from the similar recipes saved with each record | Recipe facts retain links, credits, evidence, gaps, and nulls. The seed is not a blanket right to republish creator descriptions, videos, names, or commercial recipes. |
 | Creator/video thumbnails | Local `/images/<video-id>.jpg` references in the seed; generated during historical seed preparation | Presented as **Source thumbnail** by `RecipeVisual` when shown | A public thumbnail and creator credit do not automatically confer commercial or redistribution rights. Treat rights as unresolved unless a separate documented license/permission exists. Do not convert a creator face/thumbnail into implied dish photography. |
 | Illustrative covers | `apps/web/public/images/covers/fajita.webp`, `risotto.webp`, `quiche.webp`; mapping in `apps/web/src/experience/controls.tsx` | Labeled **Illustrative cover** in the UI | These are not creator photography, source evidence, or nutrition evidence. Maintain a creation/procurement record before external redistribution; do not describe them as source assets. |
 | Fallback art and icons | CSS fallback art in `controls.tsx`/`mealbook-ui.css`; Lucide React icons in UI code | Original typographic/CSS fallback and dependency-provided icons | Use an honest fallback when no permitted recipe image is available. Preserve required third-party notices/licenses for any packaged dependency. |
-| General Sans font files | Local build output path `apps/web/public/fonts/`; build helper `scripts/prepare-fonts.mjs` | Helper obtains unmodified WOFF2 files from Fontshare for a licensee; CSS has system fallbacks | Raw font binaries are excluded from source distribution. Self-host only under the licensee’s applicable Fontshare/ITF FFL rights and embedding terms; do not treat the CSS reference as permission to commit or redistribute fonts. |
-| Original UI/card implementation | `apps/web/src/experience/`, `DESIGN.md` | Atlantic/oyster/citrus implementation and paired-card mark | Mealbook’s current components and copy are repository implementation. The abstract inspiration does not transfer private source content. |
+| Gabarito and Figtree fonts | `@fontsource-variable/gabarito`, `@fontsource-variable/figtree` | Bundled into the build from the npm packages | SIL Open Font License 1.1, which allows bundling and self-hosting. Keep the license with any redistribution of the font files. |
+| Food values behind some estimates | `tempo-food-db@1.0.0`, used by `tools/recipe-completion/build.mjs`; the table is not in this repository | Carbs, fat and seven complete estimates are worked out from it | Food nutrition data from TempoLife (tempolife.app), CC-BY-4.0. Keep this credit. |
+| Similar recipes behind estimates | `estimates.similar` in the seed | Name, link and stated figures only | Facts and links for comparison; no text or pictures copied. Read from search results, so a page may differ. |
+| Original UI/card implementation | `apps/web/src/experience/`, `DESIGN.md` | Mealbook interface and paired-card mark | Mealbook’s current components and copy are repository implementation. The abstract inspiration does not transfer private source content. |
 | Private research/Pip Decks material | Optional read-only reference `K41R0N/pip-decks-app`; not a runtime/build input | Not vendored, queried, copied, or redistributed | Private/purchased deck content, tactics, copy, images, and artwork remain outside this repo. Never bundle, reproduce, or derive “source data” from it. |
 | Development tools/adapters | `tooling/THIRD_PARTY_NOTICE.md`, `.claude/`, `tooling/agent-tools/` | Development-only; excluded from application runtime graph/container | The notice identifies documented upstream MIT sources for the Awwwards/Jury wrappers and Vercel skill sources. Preserve upstream notices and exact license obligations when redistributing those adapters; do not imply that the application as a whole is MIT-licensed. |
 | Runtime dependencies and `yt-dlp` | `package.json`, `pnpm-lock.yaml`, `server/requirements.txt` | React/Vite/IDB/Lucide runtime/build dependencies; `yt-dlp` for server metadata/captions | Inventory the exact released versions and their upstream licenses before a distribution. The portable collector invokes an installed tool; it does not embed its code or alter platform rights. |
@@ -33,7 +35,7 @@ The following statements are intentionally **not** made:
 - A user-facing source link is not an endorsement by the source creator.
 - A thumbnail is not proof that it depicts the cooked food, nor a permission to use it as marketing imagery.
 
-The original 19 records are marked as an original recipe collection and have null external source/view fields. Their presence does not give permission to relabel sourced records as originals. Keep record IDs, source fields, nulls, and data gaps intact when exporting or migrating.
+The original records are marked as an original recipe collection and have null external source/view fields. Their presence does not give permission to relabel sourced records as originals. Keep record IDs, source fields, nulls, and data gaps intact when exporting or migrating.
 
 Raw source collection files, full written descriptions, and historic parsed extraction records are intentionally outside the app asset set. They can contain creator text and preparation metadata that require a separate retention and release decision. The existing seed is a technical research fixture, not a cleared public or commercial catalog. Source integration authorization does not establish creator rights; a release owner must choose a permitted fixture/catalog or obtain the required permissions before external product distribution.
 
@@ -49,17 +51,9 @@ Before exposing an image beyond the private/local app context:
 
 The historical seed’s bundled source thumbnails should therefore be treated as a review item for any public/commercial release. Their existing source credit must be preserved, but credit alone is insufficient. The safer default is to remove unapproved image binaries/references or use the existing typographic fallback while permission is unresolved.
 
-## Font embedding and fallback
+## Fonts
 
-`mealbook-ui.css` declares General Sans weights 400, 500, 600, and 700, then provides a platform fallback stack. `scripts/prepare-fonts.mjs` fetches unmodified WOFF2 assets only from Fontshare-controlled hosts, checks a WOFF2 signature and size, and continues with the fallback if unavailable. The build helper’s comments and `DESIGN.md` set the intended policy:
-
-- the licensee, not an arbitrary repository user, must be entitled to self-host;
-- raw Fontshare font binaries must not be committed or redistributed in public source bundles;
-- font files must remain unmodified unless the governing font terms allow otherwise;
-- an offline/system fallback must keep the product usable; and
-- the actual Fontshare/ITF FFL terms must be checked for the intended distribution.
-
-The current local font output path is ignored by Git. A release process should verify that no binary was accidentally added and that the destination deployment has an appropriate licensee and notice record.
+Both fonts are open and come from npm at build time, with system fonts as the fallback. General Sans, which could not be redistributed, was removed on December 26, 2026 (D023).
 
 ## Code notices and release practice
 

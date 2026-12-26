@@ -3,7 +3,7 @@
   width: min(100%, 980px);
   margin: 0 auto;
   padding: 1.25rem 1rem 2.5rem;
-  color: var(--mb-atlantic);
+  color: var(--mb-ink);
   font-family: var(--mb-font);
 }
 .recipe-import-page h1,
@@ -11,7 +11,7 @@
 .recipe-import-page h3,
 .recipe-import-page h4 {
   font-family: inherit;
-  color: var(--mb-atlantic);
+  color: var(--mb-ink);
   letter-spacing: -0.035em;
 }
 .recipe-import-page h1 {
@@ -53,15 +53,15 @@
   padding: 0.65rem 0.85rem;
   border: 1px solid transparent;
   border-radius: 11px;
-  color: var(--mb-atlantic);
-  background: var(--mb-citrus);
+  color: var(--mb-ink);
+  background: var(--mb-accent);
   box-shadow: 0 2px 0 rgba(107, 74, 9, 0.23);
   font-size: 0.9rem;
   font-weight: 700;
 }
 .recipe-import-page .button--quiet {
   border-color: var(--mb-line);
-  background: var(--mb-white);
+  background: var(--mb-surface);
   box-shadow: none;
 }
 .recipe-import-page .field {
@@ -80,8 +80,8 @@
   padding: 0.6rem 0.65rem;
   border: 1px solid var(--mb-line);
   border-radius: 10px;
-  color: var(--mb-atlantic);
-  background: var(--mb-white);
+  color: var(--mb-ink);
+  background: var(--mb-surface);
   font: inherit;
 }
 .recipe-import-page .field > textarea {
@@ -105,7 +105,7 @@
   padding: 1rem;
   border: 1px solid var(--mb-line);
   border-radius: 15px;
-  background: var(--mb-white);
+  background: var(--mb-surface);
 }
 .recipe-import-page .import-card__title,
 .recipe-import-page .import-evidence__summary {
@@ -125,8 +125,8 @@
   flex: 0 0 auto;
   place-items: center;
   border-radius: 50%;
-  color: var(--mb-atlantic);
-  background: var(--mb-citrus);
+  color: var(--mb-ink);
+  background: var(--mb-accent);
   font-size: 0.8rem;
   font-weight: 700;
 }
@@ -161,7 +161,7 @@
 }
 .recipe-import-page .import-progress {
   color: var(--mb-ink-soft);
-  background: #e8f1f3;
+  background: var(--mb-tint);
 }
 .recipe-import-page .import-progress svg {
   animation: import-spin 1s linear infinite;
@@ -174,15 +174,15 @@
   color: var(--mb-muted);
 }
 .recipe-import-page .import-callout--warning {
-  color: #765018;
+  color: var(--mb-ink);
   background: var(--mb-warn-soft);
 }
 .recipe-import-page .form-error {
   margin: 0;
   padding: 0.7rem 0.8rem;
   border-radius: 10px;
-  color: #7c3022;
-  background: #fae5e0;
+  color: var(--mb-danger);
+  background: #fdeae6;
   font-size: 0.87rem;
   font-weight: 650;
 }
@@ -202,7 +202,7 @@
   align-items: center;
   gap: 0.3rem;
   margin-top: 0.5rem;
-  color: var(--mb-atlantic);
+  color: var(--mb-ink);
   font-size: 0.86rem;
   font-weight: 700;
 }
@@ -212,7 +212,7 @@
 }
 .recipe-import-page .import-evidence summary {
   min-height: 44px;
-  color: var(--mb-atlantic);
+  color: var(--mb-ink);
   cursor: pointer;
   font-size: 0.86rem;
   font-weight: 700;
@@ -222,7 +222,7 @@
   padding: 0.7rem;
   overflow: auto;
   border-radius: 9px;
-  background: #eef5f6;
+  background: var(--mb-tint);
   font-size: 0.85rem;
   white-space: pre-wrap;
 }
@@ -241,14 +241,14 @@
   border: 1px solid var(--mb-line);
   border-radius: 999px;
   color: var(--mb-ink-soft);
-  background: var(--mb-white);
+  background: var(--mb-surface);
   font-size: 0.8rem;
   font-weight: 700;
 }
 .recipe-import-page .chip.is-active {
-  color: var(--mb-white);
-  border-color: var(--mb-atlantic);
-  background: var(--mb-atlantic);
+  color: var(--mb-surface);
+  border-color: var(--mb-ink);
+  background: var(--mb-ink);
 }
 .recipe-import-page .disclosure {
   display: inline-flex;
@@ -257,7 +257,7 @@
   gap: 0.4rem;
   padding: 0.4rem 0;
   border: 0;
-  color: var(--mb-atlantic);
+  color: var(--mb-ink);
   background: transparent;
   font: inherit;
   font-size: 0.88rem;
@@ -293,7 +293,7 @@
   font-size: 0.85rem;
 }
 .recipe-import-page .import-nutrition-list strong {
-  color: var(--mb-atlantic);
+  color: var(--mb-ink);
   font-variant-numeric: tabular-nums;
 }
 .recipe-import-page .ingredient-edit-list {
@@ -311,7 +311,7 @@
   margin: 0;
   border: 1px solid var(--mb-line);
   border-radius: 11px;
-  background: #f8fbfb;
+  background: var(--mb-surface);
 }
 .recipe-import-page .ingredient-edit-row .field:first-child {
   grid-column: 1 / -1;
@@ -327,7 +327,7 @@
   background: transparent;
 }
 .recipe-import-page .icon-button:hover {
-  background: #fae6e2;
+  background: #fdeae6;
 }
 .recipe-import-page .import-review__footer {
   justify-content: flex-end;

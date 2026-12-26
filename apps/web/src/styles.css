@@ -1,24 +1,31 @@
 /* Page base. Components are styled in experience/mealbook-ui.css; import review in import.css. */
 :root {
-  --mb-atlantic: #16425a;
-  --mb-oyster: #f2f7f7;
-  --mb-white: #ffffff;
-  --mb-citrus: #f4b743;
-  --mb-muted: #5b7483;
-  --mb-line: #c9dce1;
-  --mb-control-line: #7896a1;
-  --mb-ink-soft: #345b6d;
-  --mb-ready: #176b52;
-  --mb-ready-soft: #e4f2eb;
-  --mb-warn: #805817;
-  --mb-warn-soft: #fff4db;
-  --mb-danger: #983f2d;
-  --mb-radius: 18px;
-  --mb-font:
-    'General Sans', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI',
-    sans-serif;
-  color: var(--mb-atlantic);
-  background: var(--mb-oyster);
+  color-scheme: light;
+  --mb-ink: #2a1226;
+  --mb-ink-soft: #513a4c;
+  --mb-muted: #6f5a6b;
+  --mb-aubergine: #4a1942;
+  --mb-ground: #ffffff;
+  --mb-surface: #ffffff;
+  --mb-tint: #f7f0f5;
+  --mb-accent: #d4351c;
+  --mb-accent-deep: #b42a14;
+  --mb-butter: #ffd95a;
+  --mb-butter-soft: #fff1bd;
+  --mb-prep: #ecd6e8;
+  --mb-line: #e8dde5;
+  --mb-line-strong: #c9b6c5;
+  --mb-control-line: #93798e;
+  --mb-ready: #1f6b3a;
+  --mb-ready-soft: #e2f2e4;
+  --mb-warn: #8a4a00;
+  --mb-warn-soft: #fff1bd;
+  --mb-danger: #a32512;
+  --mb-radius: 14px;
+  --mb-font: 'Figtree Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --mb-display: 'Gabarito Variable', 'Figtree Variable', ui-sans-serif, system-ui, sans-serif;
+  color: var(--mb-ink);
+  background: var(--mb-ground);
   font-family: var(--mb-font);
   -webkit-text-size-adjust: 100%;
 }
@@ -34,7 +41,7 @@ body {
   min-width: 320px;
   min-height: 100vh;
   margin: 0;
-  background: var(--mb-oyster);
+  background: var(--mb-ground);
 }
 .sr-only {
   position: absolute;

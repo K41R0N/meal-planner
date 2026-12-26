@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { validateRecipes, validateState } from '@domain/index';
+import { dayPlan, validateRecipes, validateState, weekCalendar } from '@domain/index';
 import { defaultFilters, type AppState } from '@domain/types';
 import { experienceEngine as food } from '@domain/experience';
 import { purchasePlanning as purchases } from '@domain/purchase-list';
@@ -17,7 +17,7 @@ import type {
   SwapPreview,
 } from '@domain/experience-types';
 import { extractYouTubeReference, parseYouTubeReference } from '@domain/youtube';
-import { loadState, saveState, downloadJson } from './storage';
+import { downloadCalendar, downloadJson, loadState, saveState } from './storage';
 import { localDate, makeId } from './components/shared';
 import { RECIPE_JSON_SIZE_MESSAGE, recipeJsonFileFits } from './import-limits';
 import type { MealbookModel } from './mealbook-contract';
@@ -28,6 +28,7 @@ const pages = new Set<MealbookPage>([
   'week',
   'recipes',
   'shopping',
+  'kitchen',
   'log',
   'settings',
   'import',
@@ -129,7 +130,7 @@ export function useMealbook() {
       .then((value) => {
         if (!live) return;
         const migrated = food.ensureState(value);
-        const next = food.ensureToday(migrated, localDate(), migrated.experience!.preferredSlot);
+        const next = food.ensureDay(migrated, localDate());
         current.current = next;
         setState(next);
         setLoaded(true);
@@ -215,7 +216,7 @@ export function useMealbook() {
           setDate(nextDate);
           const value = current.current;
           if (value?.experience) {
-            const next = food.ensureToday(value, nextDate, value.experience.preferredSlot);
+            const next = food.ensureDay(value, nextDate);
             current.current = next;
             setState(next);
           }
@@ -261,8 +262,9 @@ export function useMealbook() {
         case 'SET_FILTERS':
           setFilters(action.filters);
           return true;
-        case 'SET_TODAY_SLOT':
-          run({ type: 'today.setSlot', slot: action.slot });
+        case 'RUN':
+          run(action.command);
+          if (action.done) announce(action.done);
           return true;
         case 'CHOOSE_TODAY':
           run({
@@ -270,12 +272,13 @@ export function useMealbook() {
             recipeId: action.recipeId,
             batchId: action.batchId,
             useId: action.useId,
+            slot: action.slot,
           });
           setSelectedRecipeId(null);
           navigate('today');
           return true;
         case 'NEXT_MEAL':
-          run({ type: 'today.next' });
+          run({ type: 'today.next', slot: action.slot, time: action.time });
           return true;
         case 'START_COOK': {
           const { result } = run({
@@ -288,6 +291,8 @@ export function useMealbook() {
             choiceId: action.choiceId,
             extraBatch: action.extraBatch,
             intentId: action.extraBatch ? makeId('oneoff') : undefined,
+            slot: action.slot,
+            ahead: action.ahead,
           });
           cookReturn.current = page;
           cookReturnRecipe.current = selectedRecipeId;
@@ -308,11 +313,12 @@ export function useMealbook() {
         case 'UPDATE_COOK':
           run({ type: 'cook.update', sessionId: action.sessionId, patch: action.patch });
           return true;
-        case 'FINISH_COOK':
+        case 'FINISH_COOK': {
+          const batchId = makeId('batch');
           run({
             type: 'cook.finish',
             sessionId: action.sessionId,
-            batchId: makeId('batch'),
+            batchId,
             actualYield: action.actualYield,
             yieldUnit: action.yieldUnit,
             storage: action.storage,
@@ -325,8 +331,22 @@ export function useMealbook() {
           });
           setCookSessionId(null);
           navigate('today');
-          announce('Food is ready. Nothing is logged until you confirm what you ate.');
+          const stock =
+            experience.kitchen.length > 0 &&
+            current.current!.experience!.batches.some((batch) => batch.id === batchId)
+              ? run({ type: 'kitchen.useForBatch' as const, batchId }).result
+              : { used: [], check: [] };
+          announce(
+            [
+              'Food is ready. Nothing is logged until you confirm what you ate.',
+              stock.used.length ? `Taken off your kitchen list: ${stock.used.join(', ')}.` : '',
+              stock.check.length ? `Check how much is left: ${stock.check.join(', ')}.` : '',
+            ]
+              .filter(Boolean)
+              .join(' '),
+          );
           return true;
+        }
         case 'EXIT_COOK':
           setCookSessionId(null);
           navigate(cookReturn.current);
@@ -339,7 +359,12 @@ export function useMealbook() {
           if (!batch) throw new Error('That prepared batch could not be found.');
           const available = food.availableUnits(value, batch.id);
           if (available <= 0) throw new Error('There are no portions left in this batch.');
-          const today = food.today(value, date, experience.preferredSlot);
+          const slot =
+            action.slot ??
+            dayPlan(value, date).meals.find((meal) => meal.context.batch?.id === batch.id)?.time
+              .slot ??
+            experience.preferredSlot;
+          const today = food.today(value, date, slot);
           const useWeek = experience.weeks.find((week) =>
             week.uses.some((use) => use.id === action.useId),
           );
@@ -348,7 +373,7 @@ export function useMealbook() {
           const compatibleUseId =
             plannedChoice?.readyBatchId === batch.id &&
             use?.date === date &&
-            use.slot === experience.preferredSlot
+            use.slot === slot
               ? action.useId
               : undefined;
           if (
@@ -362,6 +387,7 @@ export function useMealbook() {
               recipeId: batch.recipeId,
               batchId: batch.id,
               useId: compatibleUseId,
+              slot,
             });
           }
           const profile = experience.recipeProfiles[batch.recipeId];
@@ -376,6 +402,7 @@ export function useMealbook() {
             logId: makeId('eaten'),
             units: Math.min(units, available),
             useId: compatibleUseId ?? null,
+            slot,
           };
           eatingRef.current = request;
           setEating(request);
@@ -393,8 +420,10 @@ export function useMealbook() {
             logId: request.logId,
             batchId: request.batchId,
             units: action.units,
+            yours: action.yours,
             date: action.date,
             useId: request.useId,
+            slot: request.slot,
           });
           eatingRef.current = null;
           setEating(null);
@@ -579,6 +608,21 @@ export function useMealbook() {
         case 'SET_TARGETS':
           run({ type: 'targets.set', targets: action.targets });
           return true;
+        case 'EXPORT_CALENDAR': {
+          const week = activeWeek(value);
+          if (!week) throw new Error('Plan a week first.');
+          downloadCalendar(weekCalendar(value, week), `meals-${week.weekStart}.ics`)
+            .then(() =>
+              announce('Saved. Open the file, or import it in Google Calendar’s settings.'),
+            )
+            .catch((error) =>
+              announce(
+                error instanceof Error ? error.message : 'The calendar file could not be saved.',
+                true,
+              ),
+            );
+          return true;
+        }
         case 'EXPORT_BACKUP':
           downloadJson(value, `mealbook-backup-${date}.json`).catch((error) =>
             announce(
@@ -618,7 +662,7 @@ export function useMealbook() {
     )
       throw new Error('Restore cancelled.');
     const migrated = food.ensureState(restored);
-    const next = food.ensureToday(migrated, date, migrated.experience!.preferredSlot);
+    const next = food.ensureDay(migrated, date);
     saveGeneration.current += 1;
     if (saveTimer.current !== null) window.clearTimeout(saveTimer.current);
     restoring.current = true;
@@ -680,7 +724,6 @@ export function useMealbook() {
     if (!state?.experience) return null;
     const week = activeWeek(state);
     const shopping: PurchaseList = purchases.buildList(state, week);
-    const today = food.today(state, date, state.experience.preferredSlot);
     const legacyManual = week?.legacyPlanId ? (state.manualShopping[week.legacyPlanId] ?? []) : [];
     const selectedBatch = selectedRecipeId
       ? (state.experience.batches.find((batch) => batch.id === selectedBatchId) ?? null)
@@ -693,7 +736,7 @@ export function useMealbook() {
       state,
       page,
       date,
-      today,
+      day: dayPlan(state, date),
       week,
       shopping,
       cookSession:

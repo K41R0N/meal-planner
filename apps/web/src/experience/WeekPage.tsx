@@ -1,92 +1,33 @@
-import {
-  ArrowRight,
-  CalendarDays,
-  ChevronDown,
-  Lock,
-  LockOpen,
-  Minus,
-  Plus,
-  RefreshCw,
-  X,
-} from 'lucide-react';
+import { ArrowRight, CalendarDays, Lock, LockOpen, RefreshCw, X } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { mealTypes, type MealType, type Recipe } from '@domain/types';
+import { mealsPerSlot } from '@domain/batch-planner';
+import { suggestRecipes, usableRecipes } from '@domain/household';
+import { defaultFilters, mealTypes, type MealType, type Recipe } from '@domain/types';
 import type { BatchChoice, BatchPlanRequest, BatchUse, BatchWeek } from '@domain/experience-types';
 import type { MealbookUIProps } from '../mealbook-contract';
 import { displayNumber, humanRole, localDate } from '../components/shared';
-import { AppDialog, LabelledButton, RecipeVisual } from './controls';
+import {
+  AppDialog,
+  LabelledButton,
+  RecipeVisual,
+  Stepper,
+  TimeChips,
+  cookTime,
+  minutesText,
+} from './controls';
 import { countUnits, dayName, weekName } from './presentation';
 import { RecipePicker } from './RecipePicker';
 import { StartCookDialog } from './StartCookDialog';
+import { WeekCalendar } from './WeekCalendar';
 import { WindowEntry as WindowEditor } from './WindowEntry';
 
 type PageProps = Pick<MealbookUIProps, 'model' | 'dispatch'>;
 
-function nextWeekStart(start: string, days: number) {
+const nextWeekStart = (start: string, days: number): string => {
   const date = new Date(`${start}T12:00:00`);
   date.setDate(date.getDate() + days);
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-}
-
-function Stepper({
-  label,
-  value,
-  max = 99,
-  disabled = false,
-  onChange,
-}: {
-  label: string;
-  value: number;
-  max?: number;
-  disabled?: boolean;
-  onChange: (value: number) => void;
-}) {
-  const [text, setText] = useState(String(value));
-  useEffect(() => setText(String(value)), [value]);
-  const set = (next: number) => onChange(Math.min(max, Math.max(1, Math.round(next))));
-  return (
-    <div className="mb-stepper">
-      <button
-        type="button"
-        onClick={() => set(value - 1)}
-        disabled={disabled || value <= 1}
-        aria-label={`Fewer: ${label}`}
-      >
-        <Minus size={18} aria-hidden="true" />
-      </button>
-      <input
-        type="number"
-        min="1"
-        max={max}
-        step="1"
-        inputMode="numeric"
-        aria-label={label}
-        value={text}
-        disabled={disabled}
-        onChange={(event) => {
-          setText(event.target.value);
-          const next = Number(event.target.value);
-          if (Number.isFinite(next) && next >= 1 && next <= max) set(next);
-        }}
-        onBlur={() => setText(String(value))}
-      />
-      <button
-        type="button"
-        onClick={() => set(value + 1)}
-        disabled={disabled || value >= max}
-        aria-label={`More: ${label}`}
-      >
-        <Plus size={18} aria-hidden="true" />
-      </button>
-    </div>
-  );
-}
-
-/** Sides, drinks and condiments are filed under their own role but are rarely planned as meals. */
-const mainMeals: MealType[] = ['breakfast', 'lunch', 'dinner', 'snack'];
-
-const listWords = (values: string[]): string =>
-  values.length < 2 ? values.join('') : `${values.slice(0, -1).join(', ')} and ${values.at(-1)}`;
+  return localDate(date);
+};
 
 function WeekRequestForm({
   model,
@@ -96,71 +37,63 @@ function WeekRequestForm({
   /** Set when a week already exists and this form plans another one. */
   onBack?: () => void;
 }) {
-  const saved = model.state.experience?.lastPlanRequest;
+  const { household, lastPlanRequest: saved } = model.state.experience!;
+  const [request, setRequest] = useState<BatchPlanRequest>(() => ({
+    weekStart:
+      model.week && model.week.weekStart >= model.date
+        ? nextWeekStart(model.week.weekStart, model.week.days)
+        : model.date,
+    days: 7,
+    people: household.people,
+    slots: household.mealTimes.map((item) => item.slot),
+    distinctRecipes: Math.min(saved?.distinctRecipes ?? 5, 14),
+    targetPortions: 0,
+    windows: [],
+    filters: { ...defaultFilters(), time: saved?.filters.time },
+    strictTiming: false,
+    reuseReady: true,
+    reuseOneOffs: true,
+  }));
+  /** Set only when the person wants fewer or more portions than every meal needs. */
+  const [ownTotal, setOwnTotal] = useState<number | null>(null);
   const [useBookFilters, setUseBookFilters] = useState(false);
-  const [request, setRequest] = useState<BatchPlanRequest>(() =>
-    saved
-      ? {
-          ...saved,
-          ...(onBack
-            ? {
-                weekStart:
-                  model.date > (model.week?.weekStart ?? '')
-                    ? model.date
-                    : nextWeekStart(model.week?.weekStart ?? model.date, model.week?.days ?? 7),
-                windows: [],
-              }
-            : {}),
-        }
-      : {
-          weekStart: model.date || localDate(),
-          days: 7,
-          people: 1,
-          slots: ['lunch', 'dinner'],
-          distinctRecipes: 3,
-          // Most saved recipes serve four, so three of them make twelve without odd scaling.
-          targetPortions: 12,
-          windows: [],
-          filters: {
-            ...model.filters,
-            search: '',
-            role: 'all',
-            tags: [],
-            categories: [],
-            includeIngredients: [],
-            excludeIngredients: [],
-            favoritesOnly: false,
-            minMealPrep: undefined,
-            ranges: {},
-          },
-          strictTiming: false,
-          reuseReady: true,
-          reuseOneOffs: true,
-        },
-  );
   const patch = (changes: Partial<BatchPlanRequest>) =>
     setRequest((current) => ({ ...current, ...changes }));
+  const mealName = (slot: MealType) =>
+    household.mealTimes.find((item) => item.slot === slot)?.name ?? humanRole(slot);
+  const offered = mealTypes.filter(
+    (slot) =>
+      household.mealTimes.some((item) => item.slot === slot) ||
+      ['breakfast', 'lunch', 'dinner'].includes(slot),
+  );
   const toggleSlot = (slot: MealType) =>
     patch({
       slots: request.slots.includes(slot)
         ? request.slots.filter((value) => value !== slot)
         : mealTypes.filter((value) => value === slot || request.slots.includes(value)),
     });
+  const meals = [...mealsPerSlot(model.state, request).values()].reduce((sum, n) => sum + n, 0);
+  const total = ownTotal ?? meals * request.people;
   const submit = (event: FormEvent) => {
     event.preventDefault();
     dispatch({
       type: 'MAKE_WEEK',
-      request: { ...request, filters: useBookFilters ? model.filters : request.filters },
+      request: {
+        ...request,
+        targetPortions: total,
+        distinctRecipes: Math.min(request.distinctRecipes, meals),
+        filters: useBookFilters
+          ? { ...model.filters, time: request.filters.time ?? model.filters.time }
+          : request.filters,
+      },
     });
   };
-  const perDay = request.slots.length * request.people;
-  const coverage = perDay ? Math.min(request.days, request.targetPortions / perDay) : 0;
   return (
     <section className="mb-week-builder" aria-labelledby="build-week-heading">
       <header className="mb-page-header">
         <div>
-          <h1 id="build-week-heading">Plan your week</h1>
-          <p>Mealbook suggests a few recipes to batch cook. You swap and confirm.</p>
+          <h1 id="build-week-heading">Plan a week</h1>
+          <p>Say what you need, then swap anything you do not fancy.</p>
         </div>
         {onBack && (
           <LabelledButton className="mb-button--quiet" onClick={onBack}>
@@ -170,61 +103,95 @@ function WeekRequestForm({
       </header>
       <form onSubmit={submit}>
         <div className="mb-plan-row">
-          <span>Portions to have ready</span>
+          <label htmlFor="week-start">Starts</label>
+          <input
+            id="week-start"
+            type="date"
+            value={request.weekStart}
+            onChange={(event) => {
+              if (event.target.value) patch({ weekStart: event.target.value, windows: [] });
+            }}
+          />
+        </div>
+        <fieldset className="mb-fieldset mb-plan-row">
+          <legend>Which meals?</legend>
+          <div className="mb-chip-row">
+            {offered.map((slot) => (
+              <button
+                type="button"
+                className={request.slots.includes(slot) ? 'is-active' : ''}
+                aria-pressed={request.slots.includes(slot)}
+                key={slot}
+                onClick={() => toggleSlot(slot)}
+              >
+                {mealName(slot)}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+        <div className="mb-plan-row">
+          <span>People</span>
           <Stepper
-            label="Portions to have ready"
-            value={request.targetPortions}
-            onChange={(targetPortions) => patch({ targetPortions })}
+            label="People"
+            value={request.people}
+            max={20}
+            onChange={(people) => patch({ people })}
           />
         </div>
         <div className="mb-plan-row">
-          <span>Recipes to cook</span>
+          <span>Different recipes</span>
           <Stepper
-            label="Recipes to cook"
+            label="Different recipes"
             value={request.distinctRecipes}
             max={14}
             onChange={(distinctRecipes) => patch({ distinctRecipes })}
           />
         </div>
-        <fieldset className="mb-fieldset mb-plan-row">
-          <legend>For which meals?</legend>
-          <div className="mb-chip-row">
-            {mealTypes
-              .filter((slot) => mainMeals.includes(slot) || request.slots.includes(slot))
-              .map((slot) => (
-                <button
-                  type="button"
-                  className={request.slots.includes(slot) ? 'is-active' : ''}
-                  aria-pressed={request.slots.includes(slot)}
-                  key={slot}
-                  onClick={() => toggleSlot(slot)}
-                >
-                  {humanRole(slot)}
-                </button>
+        <div className="mb-plan-row">
+          <TimeChips
+            label="Longest recipe"
+            value={request.filters.time}
+            onChange={(time) => patch({ filters: { ...request.filters, time } })}
+          />
+        </div>
+        <section className="mb-plan-windows" aria-labelledby="plan-windows">
+          <h2 id="plan-windows">When can you cook ahead?</h2>
+          <p className="mb-quiet">
+            Recipes are cooked in these times and eaten later. Without any, each one is cooked on
+            the day.
+          </p>
+          {request.windows.length > 0 && (
+            <ul className="mb-window-chips">
+              {request.windows.map((window) => (
+                <li key={window.id}>
+                  <span>
+                    {dayName(window.date)}, {window.startTime},{' '}
+                    {minutesText(window.availableMinutes)}
+                  </span>
+                  <button
+                    type="button"
+                    className="mb-icon-button"
+                    aria-label={`Remove cooking time on ${dayName(window.date)}`}
+                    onClick={() =>
+                      patch({ windows: request.windows.filter((item) => item.id !== window.id) })
+                    }
+                  >
+                    <X size={16} />
+                  </button>
+                </li>
               ))}
-          </div>
-        </fieldset>
-        <p className="mb-quiet" role="status">
-          {perDay
-            ? `Covers ${listWords(request.slots)} for ${request.people === 1 ? 'one person' : `${request.people} people`} on about ${displayNumber(coverage)} of ${request.days} days, from ${dayName(request.weekStart)}.`
-            : 'Choose at least one meal.'}
-        </p>
-        <LabelledButton type="submit" className="mb-button--wide" disabled={!request.slots.length}>
-          <CalendarDays size={18} aria-hidden="true" /> Suggest a week
-        </LabelledButton>
+            </ul>
+          )}
+          <WindowEditor
+            key={request.weekStart}
+            weekStart={request.weekStart}
+            days={request.days}
+            onAdd={(window) => patch({ windows: [...request.windows, window] })}
+          />
+        </section>
         <details className="mb-detail">
-          <summary>Dates, people and what to reuse</summary>
+          <summary>More options</summary>
           <div className="mb-detail__grid">
-            <label className="mb-field">
-              <span>Week starts</span>
-              <input
-                type="date"
-                value={request.weekStart}
-                onChange={(event) => {
-                  if (event.target.value) patch({ weekStart: event.target.value });
-                }}
-              />
-            </label>
             <div className="mb-field">
               <span>Days</span>
               <Stepper
@@ -235,13 +202,8 @@ function WeekRequestForm({
               />
             </div>
             <div className="mb-field">
-              <span>People</span>
-              <Stepper
-                label="People"
-                value={request.people}
-                max={20}
-                onChange={(people) => patch({ people })}
-              />
+              <span>Portions to make</span>
+              <Stepper label="Portions to make" value={total} max={300} onChange={setOwnTotal} />
             </div>
           </div>
           <label className="mb-check-row">
@@ -271,51 +233,29 @@ function WeekRequestForm({
               onChange={(event) => setUseBookFilters(event.target.checked)}
             />
             <span>
-              <b>Only recipes that match my recipe book filters</b>
+              <b>Only recipes that match my recipe filters</b>
             </span>
           </label>
-        </details>
-        <details className="mb-detail" open={request.windows.length > 0 || undefined}>
-          <summary>Fit it to the time I have to cook</summary>
-          <p className="mb-quiet">
-            Add the times you can cook. Mealbook compares them with cooking times you have
-            confirmed.
-          </p>
-          {request.windows.length > 0 && (
-            <ul className="mb-window-chips">
-              {request.windows.map((window) => (
-                <li key={window.id}>
-                  <span>
-                    {dayName(window.date)}, {window.startTime},{' '}
-                    {displayNumber(window.availableMinutes, 0)} min
-                  </span>
-                  <button
-                    type="button"
-                    className="mb-icon-button"
-                    aria-label={`Remove cooking time on ${dayName(window.date)}`}
-                    onClick={() =>
-                      patch({ windows: request.windows.filter((item) => item.id !== window.id) })
-                    }
-                  >
-                    <X size={16} />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-          <WindowEditor onAdd={(window) => patch({ windows: [...request.windows, window] })} />
           <label className="mb-check-row">
             <input
               type="checkbox"
               checked={request.strictTiming}
+              disabled={request.windows.length === 0}
               onChange={(event) => patch({ strictTiming: event.target.checked })}
             />
             <span>
-              <b>Only recipes with a confirmed time that fits</b>
-              <small>Leave this off until you have timed a few recipes.</small>
+              <b>Only recipes that fit my cooking times</b>
             </span>
           </label>
         </details>
+        <p className="mb-quiet" role="status">
+          {request.slots.length
+            ? `${countUnits(total, 'portion')} for ${request.people === 1 ? 'one person' : `${request.people} people`}, ${dayName(request.weekStart)} to ${dayName(nextWeekStart(request.weekStart, request.days - 1))}.`
+            : 'Choose at least one meal.'}
+        </p>
+        <LabelledButton type="submit" className="mb-button--wide" disabled={!meals}>
+          <CalendarDays size={18} aria-hidden="true" /> Suggest a week
+        </LabelledButton>
       </form>
     </section>
   );
@@ -338,18 +278,21 @@ function SwapDialog({
   const current = model.state.recipes.find((recipe) => recipe.id === choice.recipeId);
   const suggestions = useMemo(() => {
     const used = new Set(week.choices.map((item) => item.recipeId));
-    return model.state.recipes
-      .filter(
-        (recipe) =>
-          !used.has(recipe.id) &&
-          (recipe.favorite || recipe.roles.some((role) => week.slots.includes(role as MealType))),
-      )
-      .sort(
-        (a, b) =>
-          Number(b.favorite) - Number(a.favorite) ||
-          Number(b.baseServings !== null) - Number(a.baseServings !== null),
-      );
-  }, [model.state.recipes, week]);
+    const slots = use
+      ? [use.slot]
+      : [
+          ...new Set(
+            week.uses.filter((item) => item.choiceId === choice.id).map((item) => item.slot),
+          ),
+        ];
+    return [
+      ...new Set(
+        (slots.length ? slots : week.slots).flatMap((slot) =>
+          suggestRecipes(model.state, slot, { exclude: used }),
+        ),
+      ),
+    ];
+  }, [choice.id, model.state, use, week]);
   return (
     <AppDialog open onClose={onClose} labelledBy="swap-title">
       <section className="mb-dialog__surface mb-dialog__surface--tall">
@@ -364,7 +307,7 @@ function SwapDialog({
           </button>
         </header>
         <RecipePicker
-          recipes={model.state.recipes}
+          recipes={usableRecipes(model.state)}
           profiles={model.state.experience?.recipeProfiles}
           excludeId={choice.recipeId}
           suggestions={suggestions}
@@ -468,18 +411,15 @@ function BatchCard({
   const again = week.choices.some(
     (item) => item.id !== choice.id && item.recipeId === choice.recipeId && item.readyBatchId,
   );
-  const minutes = model.state.experience?.recipeProfiles[choice.recipeId]?.elapsedMinutes;
   const timing = choice.readyBatchId
     ? choice.reuseReady
       ? 'Already cooked'
       : 'Cooked'
-    : choice.timingFit === 'confirmed'
-      ? `Fits your cooking time${minutes ? `, ${displayNumber(minutes)} min` : ''}`
-      : choice.timingFit === 'over_budget'
-        ? 'Longer than the time you have'
-        : again
-          ? 'A fresh batch, on top of what is ready'
-          : null;
+    : choice.windowId && choice.timingFit === 'over_budget'
+      ? 'Needs more time than you set aside'
+      : again
+        ? 'A fresh batch, on top of what is ready'
+        : null;
   return (
     <article className="mb-batch-card">
       {recipe && <RecipeVisual recipe={recipe} thumbnail />}
@@ -502,6 +442,11 @@ function BatchCard({
             'Saved recipe unavailable'
           )}
         </h2>
+        {recipe && (
+          <p className="mb-fit-status">
+            {cookTime(recipe, model.state.experience?.recipeProfiles[recipe.id])}
+          </p>
+        )}
         {timing && <p className={`mb-fit-status is-${choice.timingFit}`}>{timing}</p>}
         <div className="mb-batch-card__portions">
           <Stepper
@@ -514,6 +459,31 @@ function BatchCard({
           />
           <span>portion{choice.portions === 1 ? '' : 's'}</span>
         </div>
+        {!choice.readyBatchId && (
+          <label className="mb-batch-card__when">
+            <span>Cook</span>
+            <select
+              value={choice.windowId ?? ''}
+              onChange={(event) =>
+                dispatch({
+                  type: 'RUN',
+                  command: {
+                    type: 'week.assignWindow',
+                    choiceId: choice.id,
+                    windowId: event.target.value || null,
+                  },
+                })
+              }
+            >
+              <option value="">on the day</option>
+              {week.windows.map((window) => (
+                <option key={window.id} value={window.id}>
+                  {dayName(window.date)}, {window.startTime}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
       </div>
       <div className="mb-batch-card__actions">
         <button
@@ -546,11 +516,11 @@ function BatchCard({
                     recipeId: recipe.id,
                     sourceServings: choice.sourceServings,
                     weekId: week.id,
-                    choiceId: choice.id,
+                    ahead: true,
                   })
             }
           >
-            Cook
+            Cook now
           </button>
         )}
       </div>
@@ -566,116 +536,6 @@ function BatchCard({
         </details>
       )}
     </article>
-  );
-}
-
-function Schedule({
-  week,
-  dispatch,
-  nameOf,
-  onReplace,
-}: {
-  week: BatchWeek;
-  dispatch: MealbookUIProps['dispatch'];
-  nameOf: (choiceId: string) => string;
-  onReplace: (use: BatchUse) => void;
-}) {
-  const [editing, setEditing] = useState<string | null>(null);
-  const days = useMemo(() => {
-    const byDate = new Map<string, BatchUse[]>();
-    for (const use of [...week.uses].sort(
-      (a, b) =>
-        a.date.localeCompare(b.date) || mealTypes.indexOf(a.slot) - mealTypes.indexOf(b.slot),
-    ))
-      byDate.set(use.date, [...(byDate.get(use.date) ?? []), use]);
-    return [...byDate];
-  }, [week.uses]);
-  if (!days.length) return null;
-  return (
-    <section className="mb-schedule" aria-labelledby="schedule-heading">
-      <h2 id="schedule-heading">Day by day</h2>
-      <ol>
-        {days.map(([date, uses]) => (
-          <li key={date}>
-            <h3>{dayName(date)}</h3>
-            <ul>
-              {uses.map((use) => (
-                <li key={use.id} className={use.skipped ? 'is-skipped' : ''}>
-                  <button
-                    type="button"
-                    aria-expanded={editing === use.id}
-                    onClick={() => setEditing(editing === use.id ? null : use.id)}
-                  >
-                    <span>{humanRole(use.slot)}</span>
-                    <strong>{nameOf(use.choiceId)}</strong>
-                    {use.skipped ? (
-                      <small>Skipped</small>
-                    ) : use.portions !== 1 ? (
-                      <small>{displayNumber(use.portions)} portions</small>
-                    ) : null}
-                    <ChevronDown size={18} aria-hidden="true" />
-                  </button>
-                  {editing === use.id && (
-                    <div className="mb-schedule__edit">
-                      <label className="mb-field">
-                        <span>Day</span>
-                        <input
-                          type="date"
-                          value={use.date}
-                          onChange={(event) => {
-                            if (event.target.value)
-                              dispatch({
-                                type: 'MOVE_USE',
-                                useId: use.id,
-                                date: event.target.value,
-                                slot: use.slot,
-                              });
-                          }}
-                        />
-                      </label>
-                      <label className="mb-field">
-                        <span>Meal</span>
-                        <select
-                          value={use.slot}
-                          onChange={(event) =>
-                            dispatch({
-                              type: 'MOVE_USE',
-                              useId: use.id,
-                              date: use.date,
-                              slot: event.target.value as MealType,
-                            })
-                          }
-                        >
-                          {mealTypes.map((slot) => (
-                            <option key={slot} value={slot}>
-                              {humanRole(slot)}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <LabelledButton
-                        className="mb-button--quiet mb-button--small"
-                        onClick={() => onReplace(use)}
-                      >
-                        Replace
-                      </LabelledButton>
-                      <LabelledButton
-                        className="mb-button--quiet mb-button--small"
-                        onClick={() =>
-                          dispatch({ type: 'SKIP_USE', useId: use.id, skipped: !use.skipped })
-                        }
-                      >
-                        {use.skipped ? 'Put it back' : 'Skip'}
-                      </LabelledButton>
-                    </div>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </li>
-        ))}
-      </ol>
-    </section>
   );
 }
 
@@ -711,12 +571,16 @@ export function WeekPage({ model, dispatch }: PageProps) {
   const recipeCount = new Set(week.choices.map((choice) => choice.recipeId)).size;
   const yieldChoice = week.choices.find((choice) => choice.id === yieldFor);
   const yieldRecipe = yieldChoice && recipesById.get(yieldChoice.recipeId);
+  const nameOf = (choiceId: string) => {
+    const choice = week.choices.find((item) => item.id === choiceId);
+    return (choice && recipeFor(choice)?.name) || 'Saved recipe';
+  };
   const swapChoice = week.choices.find((choice) => choice.id === swap?.choiceId);
   return (
     <section className="mb-page mb-week" aria-labelledby="week-heading">
       <header className="mb-page-header">
         <div>
-          <h1 id="week-heading">My week</h1>
+          <h1 id="week-heading">Week</h1>
           <p>
             {weekName(week)}: {countUnits(portions, 'portion')} from {recipeCount} recipe
             {recipeCount === 1 ? '' : 's'}
@@ -744,6 +608,14 @@ export function WeekPage({ model, dispatch }: PageProps) {
           </LabelledButton>
         </div>
       </header>
+      <WeekCalendar
+        model={model}
+        dispatch={dispatch}
+        week={week}
+        nameOf={nameOf}
+        onReplace={(use) => setSwap({ choiceId: use.choiceId, useId: use.id })}
+      />
+      <h2 className="mb-batches-heading">Recipes to cook</h2>
       <section className="mb-batch-list" aria-label="Recipes this week">
         {week.choices.map((choice) => (
           <BatchCard
@@ -778,48 +650,6 @@ export function WeekPage({ model, dispatch }: PageProps) {
           </>
         )}
       </footer>
-      <Schedule
-        week={week}
-        dispatch={dispatch}
-        nameOf={(choiceId) => {
-          const choice = week.choices.find((item) => item.id === choiceId);
-          return (choice && recipeFor(choice)?.name) || 'Saved recipe';
-        }}
-        onReplace={(use) => setSwap({ choiceId: use.choiceId, useId: use.id })}
-      />
-      {week.windows.length > 0 && (
-        <section className="mb-week-windows" aria-labelledby="windows-heading">
-          <h2 id="windows-heading">Time to cook</h2>
-          <ul>
-            {week.windows.map((window) => (
-              <li key={window.id}>
-                <label>
-                  <span>
-                    {dayName(window.date)}, {window.startTime}
-                  </span>
-                  <input
-                    type="number"
-                    min="1"
-                    defaultValue={window.availableMinutes}
-                    onBlur={(event) => {
-                      const minutes = Number(event.target.value);
-                      if (minutes > 0 && minutes !== window.availableMinutes)
-                        dispatch({
-                          type: 'MOVE_WINDOW',
-                          windowId: window.id,
-                          date: window.date,
-                          startTime: window.startTime,
-                          availableMinutes: minutes,
-                        });
-                    }}
-                  />
-                  <small>minutes</small>
-                </label>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
       {swap && swapChoice && (
         <SwapDialog
           model={model}
@@ -834,7 +664,7 @@ export function WeekPage({ model, dispatch }: PageProps) {
         <StartCookDialog
           recipe={yieldRecipe}
           sourceServings={yieldChoice.sourceServings}
-          context={{ weekId: week.id, choiceId: yieldChoice.id }}
+          context={{ weekId: week.id, ahead: true }}
           dispatch={dispatch}
           onClose={() => setYieldFor(null)}
         />

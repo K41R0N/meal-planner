@@ -1,6 +1,6 @@
 # Agent-friendly Mealbook
 
-Mealbook should let a person use their chosen assistant to turn recipes into a week they can shop for and cook. The assistant supplies language understanding and recommendations; Mealbook supplies source evidence, validated operations and trustworthy records. This direction was approved October 27, 2026. This pass documents it: **no MCP server, new account store, synchronization or agent write API is implemented yet**.
+Mealbook should let a person use their chosen assistant to turn recipes into a week they can shop for and cook. The assistant supplies language understanding and recommendations; Mealbook supplies source evidence, validated operations and trustworthy records. This direction was approved October 27, 2026. Since December 26, 2026 (D022) the tools exist in [`packages/mealbook-mcp`](../../../packages/mealbook-mcp/README.md), over the shared application commands and with a sign-in check that cannot be left out. **They are not hosted: accounts, storage on a server and synchronization are still future work**, so no assistant can reach a person's book yet.
 
 The default product remains useful without an assistant. Today, My week, Recipe book and Shop retain their shared card identity. An external assistant works on the same recipes, plans and food records—not a second, disconnected recipe book.
 

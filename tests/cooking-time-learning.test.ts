@@ -101,17 +101,17 @@ const recipe = (id: string): Recipe => ({
   ],
   steps: ['Cook.'],
   baseServings: 2,
-  nutrition: emptyNutrition(),
+  nutrition: { ...emptyNutrition(), calories: 500, protein: 40, carbs: 50, fat: 15 },
   reportedNutrition: emptyNutrition(),
-  nutritionBasis: 'not_stated',
+  nutritionBasis: 'per_serving',
   sourceUrl: null,
   sourceName: 'Test kitchen',
   creatorCredit: null,
   viewCount: null,
   viewCountAt: null,
   image: null,
-  prepMinutes: null,
-  cookMinutes: null,
+  prepMinutes: 10,
+  cookMinutes: 15,
   mealPrepRating: null,
   mealPrepNotes: '',
   dataGaps: [],
@@ -191,16 +191,10 @@ test('a learned time fits a window for the same amount without active time or eq
 test('a learned time is never scaled to a different amount', () => {
   const bigger = batchPlanning.proposeWeek(planningState(), request(6, 600), 'bigger').choices[0];
   assert.equal(bigger.sourceServings, 6);
-  assert.equal(bigger.timingFit, 'unknown');
-  assert.match(
-    bigger.explanations.join(' '),
-    /Your timed cook was 4 recipe servings; this batch is 6/,
-  );
-  assert.throws(
-    () =>
-      batchPlanning.proposeWeek(planningState(), { ...request(6, 600), strictTiming: true }, 'x'),
-    /confirmed for that exact amount/,
-  );
+  assert.equal(bigger.timingFit, 'estimated', 'the recipe time stands in for another amount');
+  // The recipe says 25 minutes, so 30 fit it even though the timed cook of 4 took 50.
+  const window = batchPlanning.proposeWeek(planningState(), request(6, 30), 'x').choices[0];
+  assert.equal(window.windowId, 'sunday');
 });
 
 test('a time entered by hand applies to the published amount, as before', () => {
@@ -216,8 +210,7 @@ test('a time entered by hand applies to the published amount, as before', () => 
     request(2, 60),
     'unknown',
   ).choices[0];
-  assert.equal(unknownTime.timingFit, 'unknown');
-  assert.match(unknownTime.explanations.join(' '), /Cooking time is unknown/);
+  assert.equal(unknownTime.timingFit, 'estimated');
 });
 
 test('editing the time by hand clears its measured provenance; other edits keep it', () => {

@@ -5,9 +5,50 @@ import type {
   MealType,
   Nutrition,
   Recipe,
+  TimeFilter,
 } from './types';
+import type { ApplicationCommand } from './application-contracts';
 
 export type FoodStorage = 'unconfirmed' | 'fridge' | 'freezer' | 'other';
+/** A time of day the household eats. One entry per meal type; the hours are the household's own. */
+export interface MealTime {
+  slot: MealType;
+  name: string;
+  startTime: string;
+  minutes: number;
+  /** 0 is Sunday, 6 is Saturday. */
+  weekdays: number[];
+}
+export interface Household {
+  people: number;
+  mealTimes: MealTime[];
+}
+/** `never` keeps recipes with the ingredient out of the book and plans; `staple` is always at home. */
+export interface IngredientRule {
+  id: string;
+  name: string;
+  rule: 'never' | 'staple';
+  addedAt: string;
+}
+export type KitchenPlace = 'fridge' | 'freezer' | 'pantry';
+export interface KitchenItem {
+  id: string;
+  name: string;
+  quantity: number | null;
+  unit: string | null;
+  place: KitchenPlace;
+  /** Date the person wrote down. Never worked out by the app. */
+  useBy: string | null;
+  note: string;
+  updatedAt: string;
+}
+export type RecipeFrequency = 'more' | 'normal' | 'less' | 'never';
+export interface RecipeRating {
+  stars: number | null;
+  /** How often the planner should pick it; `never` takes it off the list until put back. */
+  frequency: RecipeFrequency;
+  updatedAt: string;
+}
 export interface CookingWindow {
   id: string;
   date: string;
@@ -79,6 +120,8 @@ export interface DailyChoice {
   batchId: string | null;
   sessionId: string | null;
   logId: string | null;
+  /** Portions wanted for this meal when it is not the usual number. */
+  portions?: number;
 }
 export interface BatchChoice {
   id: string;
@@ -92,7 +135,8 @@ export interface BatchChoice {
   reuseReady: boolean;
   shoppingIntentId: string | null;
   explanations: string[];
-  timingFit: 'confirmed' | 'unknown' | 'over_budget';
+  /** `estimated` uses the recipe's stated or estimated time; `confirmed` uses your own timed cook. */
+  timingFit: 'confirmed' | 'estimated' | 'unknown' | 'over_budget';
 }
 export interface BatchUse {
   id: string;
@@ -182,6 +226,12 @@ export interface ExperienceState {
   groceryChanges: Record<string, string>;
   aisleOverrides: Record<string, string>;
   preferredSlot: MealType;
+  household: Household;
+  ingredientRules: IngredientRule[];
+  kitchen: KitchenItem[];
+  ratings: Record<string, RecipeRating>;
+  /** Which edition of the supplied recipe bank this book was last matched to. */
+  libraryEdition: number;
 }
 export interface TodayContext {
   choice: DailyChoice | null;
@@ -192,6 +242,9 @@ export interface TodayContext {
   use: BatchUse | null;
   status: 'uncooked' | 'cooking' | 'ready' | 'eaten' | 'empty';
   reason: string;
+  /** How many portions this meal is for. */
+  portions: number;
+  /** What to cook: this meal, plus any other days its batch covers. */
   plannedSourceServings: number;
 }
 export interface PurchaseContribution {
@@ -215,6 +268,8 @@ export interface PurchaseItem {
   needsReview: boolean;
   changedFrom: string | null;
   coverage: GroceryCoverage | null;
+  /** What the kitchen list and staples say; never counted as a confirmed purchase. */
+  atHome: { kind: 'staple' | 'enough' | 'some'; text: string } | null;
   contributions: PurchaseContribution[];
   intentionIds: string[];
   notes: string[];
@@ -231,6 +286,8 @@ export interface EatRequest {
   logId: string;
   units: number;
   useId: string | null;
+  /** The meal it was opened from, if any. */
+  slot?: MealType;
 }
 export interface SwapRequest {
   scope: 'batch' | 'meal';
@@ -248,6 +305,7 @@ export type MealbookPage =
   | 'week'
   | 'recipes'
   | 'shopping'
+  | 'kitchen'
   | 'log'
   | 'settings'
   | 'import';
@@ -256,9 +314,8 @@ export type MealbookAction =
   | { type: 'OPEN_RECIPE'; recipeId: string; intent?: 'view' | 'cook' | 'week'; batchId?: string }
   | { type: 'CLOSE_RECIPE' }
   | { type: 'SET_FILTERS'; filters: Filters }
-  | { type: 'SET_TODAY_SLOT'; slot: MealType }
-  | { type: 'CHOOSE_TODAY'; recipeId: string; batchId?: string; useId?: string }
-  | { type: 'NEXT_MEAL' }
+  | { type: 'CHOOSE_TODAY'; recipeId: string; batchId?: string; useId?: string; slot?: MealType }
+  | { type: 'NEXT_MEAL'; slot?: MealType; time?: TimeFilter }
   | {
       type: 'START_COOK';
       recipeId: string;
@@ -267,6 +324,9 @@ export type MealbookAction =
       weekId?: string;
       choiceId?: string;
       extraBatch?: boolean;
+      slot?: MealType;
+      /** Meal prep for later: today's meals stay as they are. */
+      ahead?: boolean;
     }
   | {
       type: 'UPDATE_COOK';
@@ -288,9 +348,9 @@ export type MealbookAction =
     }
   | { type: 'OPEN_COOK'; sessionId: string }
   | { type: 'EXIT_COOK' }
-  | { type: 'EAT_OPEN'; batchId: string; units?: number; useId?: string }
+  | { type: 'EAT_OPEN'; batchId: string; units?: number; useId?: string; slot?: MealType }
   | { type: 'EAT_CANCEL' }
-  | { type: 'EAT_CONFIRM'; units: number; date: string }
+  | { type: 'EAT_CONFIRM'; units: number; yours?: number; date: string }
   | { type: 'UNDO_LOG'; logId: string }
   | { type: 'UPDATE_PROFILE'; recipeId: string; profile: RecipeProfile }
   | { type: 'UPDATE_RECIPE'; recipe: Recipe; nutritionConfirmed?: boolean }
@@ -325,4 +385,7 @@ export type MealbookAction =
   | { type: 'ADD_RECIPE_LOG'; recipeId: string; servings: number; date: string }
   | { type: 'ADD_MANUAL_LOG'; entry: ConsumptionEntry }
   | { type: 'SET_TARGETS'; targets: Nutrition }
+  /** Sends one shared application command as it is; `done` is the message shown afterwards. */
+  | { type: 'RUN'; command: ApplicationCommand; done?: string }
+  | { type: 'EXPORT_CALENDAR' }
   | { type: 'EXPORT_BACKUP' };

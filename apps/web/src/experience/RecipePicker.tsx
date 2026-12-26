@@ -1,6 +1,7 @@
 import { Search } from 'lucide-react';
 import { useDeferredValue, useMemo, useState } from 'react';
-import type { Recipe } from '@domain/types';
+import { fitsTime, recipeMinutes } from '@domain/household';
+import type { Recipe, TimeFilter } from '@domain/types';
 import type { RecipeProfile } from '@domain/experience-types';
 import { RecipeVisual, cookTime, macroFacts } from './controls';
 
@@ -10,6 +11,7 @@ export function RecipePicker({
   profiles,
   excludeId,
   suggestions = [],
+  time,
   onPick,
   label = 'Search your recipes',
 }: {
@@ -17,6 +19,8 @@ export function RecipePicker({
   profiles?: Record<string, RecipeProfile>;
   excludeId?: string;
   suggestions?: Recipe[];
+  /** Leaves out searched recipes that take longer than this. */
+  time?: TimeFilter;
   onPick: (recipe: Recipe) => void;
   label?: string;
 }) {
@@ -32,9 +36,17 @@ export function RecipePicker({
           )
         : suggestions
       )
-        .filter((recipe) => recipe.id !== excludeId)
+        .filter(
+          (recipe) =>
+            recipe.id !== excludeId &&
+            (!time ||
+              fitsTime(
+                profiles?.[recipe.id]?.elapsedMinutes ?? recipeMinutes(null, recipe)?.total ?? null,
+                time,
+              )),
+        )
         .slice(0, 12),
-    [excludeId, recipes, suggestions, term],
+    [excludeId, profiles, recipes, suggestions, term, time],
   );
   return (
     <div className="mb-picker">
@@ -70,7 +82,11 @@ export function RecipePicker({
           ))}
         </ul>
       ) : (
-        term && <p className="mb-quiet">No saved recipe matches “{query.trim()}”.</p>
+        <p className="mb-quiet">
+          {term
+            ? `No recipe matches “${query.trim()}”${time ? ' in that time' : ''}.`
+            : 'Nothing fits that time.'}
+        </p>
       )}
     </div>
   );

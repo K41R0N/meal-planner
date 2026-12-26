@@ -14,6 +14,26 @@ export interface IngredientLine {
   aisle: string;
   sourceText?: string;
 }
+/** A published recipe the estimates were checked against. Figures are as its page states them. */
+export interface SimilarRecipe {
+  name: string;
+  url: string;
+  prepMinutes: number | null;
+  cookMinutes: number | null;
+  waitMinutes: number | null;
+  calories: number | null;
+  protein: number | null;
+  carbs: number | null;
+  fat: number | null;
+}
+/** Which figures the source stated, which were estimated, and what the estimates rest on. */
+export interface RecipeEstimates {
+  nutrition: 'stated' | 'estimated';
+  time: 'stated' | 'estimated';
+  note: string;
+  observedAt: string;
+  similar: SimilarRecipe[];
+}
 export interface Recipe {
   id: string;
   name: string;
@@ -35,6 +55,11 @@ export interface Recipe {
   image: string | null;
   prepMinutes: number | null;
   cookMinutes: number | null;
+  /** Hands-off chilling, resting or marinating, on top of prep and cook. */
+  waitMinutes?: number;
+  /** What one serving is, such as "2 tacos". */
+  servingUnit?: string;
+  estimates?: RecipeEstimates;
   mealPrepRating: number | null;
   mealPrepNotes: string;
   dataGaps: string[];
@@ -48,6 +73,8 @@ export interface Recipe {
   };
 }
 export type SortOrder = 'popular' | 'name' | 'calories' | 'protein' | 'carbs' | 'fat' | 'fiber' | 'sugar' | 'sodium' | 'mealPrep' | 'newest';
+export type TimeFilter = 'within15' | 'within30' | 'within60' | 'over60';
+export const timeFilters: TimeFilter[] = ['within15', 'within30', 'within60', 'over60'];
 export interface Filters {
   search: string;
   role: MealType | 'all';
@@ -60,6 +87,8 @@ export interface Filters {
   favoritesOnly: boolean;
   nutritionMode: 'perServing' | 'reported';
   sort: SortOrder;
+  /** Start-to-plate time. The "within" bands are cumulative: 30 minutes includes the 15-minute meals. */
+  time?: TimeFilter;
 }
 export const defaultFilters = (): Filters => ({search:'',role:'all',tags:[],categories:[],includeIngredients:[],excludeIngredients:[],ranges:{},favoritesOnly:false,nutritionMode:'perServing',sort:'popular'});
 export interface PlanConfig {

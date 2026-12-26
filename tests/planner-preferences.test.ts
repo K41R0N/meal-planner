@@ -53,15 +53,14 @@ const proposals = (book: Recipe[], runs: number) =>
     return activeWeek(snapshot.state)!.choices;
   }).flat();
 
-test('proposals prefer recipes that say how many they serve, without excluding the rest', () => {
-  const byId = new Map(recipes.map((recipe) => [recipe.id, recipe]));
-  const choices = proposals(recipes, 60);
-  const unknown = choices.filter((choice) => byId.get(choice.recipeId)!.baseServings === null);
-  // An even draw gives about 33%; the preference should keep it well under half of that.
-  assert.ok(unknown.length / choices.length < 0.17, `${unknown.length}/${choices.length}`);
-
-  const onlyUnknown = recipes.filter((recipe) => recipe.baseServings === null);
-  assert.equal(proposals(onlyUnknown, 1).length, 3);
+test('proposals never use a recipe that is missing its numbers', () => {
+  const incomplete = recipes.map((recipe, index) =>
+    index % 2 ? recipe : { ...recipe, cookMinutes: null },
+  );
+  const missing = new Set(
+    incomplete.filter((recipe) => recipe.cookMinutes === null).map((recipe) => recipe.id),
+  );
+  assert.ok(proposals(incomplete, 30).every((choice) => !missing.has(choice.recipeId)));
 });
 
 test('sharing a seasoning is not offered as a reason to pick a recipe', () => {

@@ -1,14 +1,14 @@
 # Meal Planner
 
-A personal-first, Today-first recipe book, batch meal-prep planner, purchase-aware grocery list and actual-portion nutrition log. The approved card language applies to phone and desktop, not just future Android. Four primary destinations are Today, My week, Recipe book and Shop; history, importing, goals and advanced organization remain secondary. No accounts, organization switcher or cloud sync in this version. Native Android packaging and multi-user support are later work.
+A personal-first, Today-first recipe book, batch meal-prep planner, purchase-aware grocery list and actual-portion nutrition log. The approved card language applies to phone and desktop, not just future Android. Five primary destinations are Today, Week, Recipes, Shop and Kitchen; history, importing, goals and advanced organization remain secondary. No accounts, organization switcher or cloud sync in this version. Native Android packaging and multi-user support are later work.
 
-This evolves `K41R0N/meal-planner`. The original prototype is preserved in `src/` and `legacy/`, and its 16 recipes and 3 condiments are retained. Storyteller Tactics informed card/navigation patterns only; no purchased deck content or artwork is copied.
+This evolves `K41R0N/meal-planner`. The original prototype is preserved in `src/` and `legacy/`, and its original recipes stay there; three of them are complete enough to ship. Storyteller Tactics informed card/navigation patterns only; no purchased deck content or artwork is copied.
 
 ## Start with the product and release documentation
 
 [The documentation index](docs/README.md) connects the [product truth](PRODUCT.md), [commercial strategy](STRATEGY.md), [decisions](docs/decisions/README.md), [commercial roadmap](docs/roadmap/commercial-release.md), six public competitor audits and production-readiness gates. Accounts, sync, subscriptions, native Android and numeric macro-goal fitting are planned, not delivered. [Source ingestion](docs/reference/source-ingestion.md), [portable export/collection tools](tools/recipe-import/README.md) and [the card-system reference](docs/reference/card-system.md) make the foundation independent of the private design repository.
 
-The approved [agent-friendly architecture](docs/architecture/agents/README.md) adds a future shared API/MCP path for users' own assistants, with source validation, app-enforced approvals, real data/UI parity and a [staged scaling plan](docs/architecture/agents/scaling-and-operations.md). [Client research](docs/research/agent-integrations/README.md) records current Claude/ChatGPT constraints and existing competition. No MCP endpoint, account store or new provider-key path has been built by this documentation pass.
+The approved [agent-friendly architecture](docs/architecture/agents/README.md) describes the shared API/MCP path for users' own assistants, with source validation, app-enforced approvals, real data/UI parity and a [staged scaling plan](docs/architecture/agents/scaling-and-operations.md). [Client research](docs/research/agent-integrations/README.md) records current Claude/ChatGPT constraints and existing competition. No MCP endpoint, account store or new provider-key path has been built by this documentation pass.
 
 ## Run and build
 
@@ -33,21 +33,29 @@ The live client is in `apps/web/`; shared catalog, planning, unit-safe shopping 
 
 ## YouTube → recipe → week → groceries
 
-Use **Recipe Book → Import from YouTube**. Paste a secure video link. The server reads the written description first; if that is insufficient it tries available captions, preferring manual captions. No video/audio media is downloaded. Anonymous YouTube access can be blocked or captions can be unavailable; paste creator-provided recipe text as the explicit fallback.
+Use **Recipes → Import from YouTube**. Paste a secure video link. The server reads the written description first; if that is insufficient it tries available captions, preferring manual captions. No video/audio media is downloaded. Anonymous YouTube access can be blocked or captions can be unavailable; paste creator-provided recipe text as the explicit fallback.
 
 The request returns a draft, not a saved recipe. Review title, ingredients, amounts/units, steps, yield, meal roles, tags/categories and reported nutrition. Unknown values remain null. Source text and creator links remain visible. Confirm a serving basis only if supported; the app never estimates nutrition from ingredients. Existing video IDs open the saved recipe without overwriting edits. Cancellation and return-to-review retain the draft within the browser session.
 
 After saving, choose Cook today, Add to my week or Keep in my book. Today remains selected on refresh and offers Start cooking, Resume cooking or Have a portion as appropriate. Cooking persists checks, timers and steps; completion confirms actual yield and retained portions, storage and reheat notes. Prepared food and logged nutrition retain immutable recipe snapshots. Nothing is logged until actual consumption is confirmed; Undo restores the portions and removes that log.
 
-My week proposes useful batch portions, real cooking windows and user-controlled filters. It reuses compatible ready food and shows unknown timing rather than inventing feasibility. Lock or explicitly swap a batch/meal and preview shopping impact. One-off shopping does not require a whole week. Shopping aggregates compatible identities/units, tracks partial already-have/bought coverage and retains purchase/contribution history; completed preparation does not ask for the same raw procurement again. Incompatible unit conversions, unknown yields and personal portions remain reviewable rather than guessed.
+Week proposes batches for your own meal times and cooking windows, shown as a calendar. It reuses compatible ready food and never plans prepped food before it is cooked. Lock or explicitly swap a batch/meal and preview shopping impact. One-off shopping does not require a whole week. Shopping aggregates compatible identities/units, tracks partial already-have/bought coverage and retains purchase/contribution history; completed preparation does not ask for the same raw procurement again. Incompatible unit conversions, unknown yields and personal portions remain reviewable rather than guessed.
 
 The PWA declares an Android-compatible Web Share Target, with pasted-link fallback. OS sharing requires a later published and installed origin; this is not an Android APK or a claim that OS sharing works inside Preview.
 
 Endpoints: `GET /api/health`, `GET /api/import/capabilities`, `POST /api/recipes/preview` with `{url, sourceText?}`. Runtime model credentials are read only by the server from the documented managed environment. The server does not persist personal recipes, plans or logs. Requests, concurrency, text and subprocess output are bounded. The Docker image intentionally defaults `IMPORT_API_ENABLED=false` until production access controls and release are approved. Do not expose a paid public import endpoint without an access policy.
 
+## Your own assistant (MCP)
+
+[`packages/mealbook-mcp`](packages/mealbook-mcp/README.md) offers every feature as MCP tools. It is ready to host but not hosted, so it cannot reach the book in your browser yet. To try the tools on a copy that saves nothing:
+
+```sh
+pnpm exec tsx packages/mealbook-mcp/src/trial.ts path/to/exported-book.json
+```
+
 ## Data and offline privacy
 
-The initial bank has 119 entries: the 100 highest-viewed Louis Howard videos with written recipes plus 16 original recipes and 3 condiments. Exact view counts are a dated snapshot, not live rankings. Source links/credits and locally bundled video thumbnails are retained. Reported macros remain distinct from confirmed per-serving values; “Macros” alone is not a serving basis. Ratings and prep suitability are user decisions, never invented storage-safety claims.
+The bank has 80 recipes, each with servings, calories, macros and time: 77 from the 100 highest-viewed Louis Howard videos with written recipes, and 3 originals. [How they were completed and which were cut](tools/recipe-completion/README.md) is recorded. Exact view counts are a dated snapshot, not live rankings. Source links/credits and locally bundled video thumbnails are retained. Reported macros remain distinct from confirmed per-serving values; “Macros” alone is not a serving basis. Ratings and prep suitability are user decisions, never invented storage-safety claims.
 
 Recipes, edits, plans, ready batches, grocery coverage/history, targets and consumption snapshots are stored on-device in IndexedDB, with timestamped localStorage recovery checkpoints. Version-one backups remain supported through an additive experience extension. There is no server database. JSON backup/restore and recipe-bank imports support up to 32 MB. Export before clearing browser data or changing origins/devices; very large books can exceed the smaller localStorage recovery quota. Browser session draft recovery is not cross-device sync. Newly imported source images may require a connection; saved recipe text and core planning/cooking remain offline.
 
@@ -58,6 +66,8 @@ Standalone SQLite/CSV/JSON recipe exports were delivered separately. Source-coll
 ```sh
 python3 scripts/prepare_recipe_bank.py path/to/louis-howard-top-100-recipes.json src/data/recipes.json
 ```
+
+That script makes the bank as first collected. `node tools/recipe-completion/build.mjs` turns it into the shipped one.
 
 ## Development tools and later Android
 

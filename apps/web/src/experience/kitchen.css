@@ -1,0 +1,337 @@
+/* What the household has, wants and likes: Kitchen, meal times and ratings. */
+.mb-kitchen__grid {
+  display: grid;
+  gap: 2rem;
+  margin-bottom: 2.2rem;
+}
+.mb-kitchen__grid > * {
+  min-width: 0;
+}
+.mb-quick-add {
+  display: grid;
+  align-items: end;
+  gap: 0.65rem;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-bottom: 1.6rem;
+}
+.mb-quick-add .mb-field:first-child,
+.mb-quick-add .mb-button {
+  grid-column: 1 / -1;
+}
+.mb-shelves {
+  display: grid;
+  gap: 1.6rem;
+}
+.mb-shelves h2,
+.mb-rules h2 {
+  margin: 0 0 0.3rem;
+  font-size: 1.25rem;
+}
+.mb-shelves ul,
+.mb-rules ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mb-shelves li {
+  border-top: 1px solid var(--mb-line);
+}
+.mb-shelves li button {
+  display: flex;
+  width: 100%;
+  min-height: 52px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.5rem 0;
+  border: 0;
+  color: var(--mb-ink);
+  background: none;
+  text-align: left;
+}
+.mb-shelves li button:hover span {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.mb-shelves small {
+  display: block;
+  color: var(--mb-muted);
+  font-size: 0.85rem;
+}
+.mb-shelves small.is-late {
+  color: var(--mb-danger);
+}
+.mb-shelves li b {
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+}
+.mb-shelves .is-used button {
+  color: var(--mb-muted);
+}
+.mb-kitchen aside {
+  display: grid;
+  align-content: start;
+  gap: 1.2rem;
+}
+.mb-rules {
+  padding: 1.1rem;
+  border-radius: 18px;
+  background: var(--mb-ready-soft);
+}
+.mb-rules--never {
+  background: var(--mb-tint);
+}
+.mb-rules .mb-quiet {
+  margin-bottom: 0.7rem;
+  color: var(--mb-ink-soft) !important;
+}
+.mb-rules ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 0.8rem;
+}
+.mb-rules li {
+  display: flex;
+  align-items: center;
+  padding-left: 0.8rem;
+  border-radius: 10px;
+  background: var(--mb-surface);
+  font-weight: 600;
+}
+.mb-rules li small {
+  display: block;
+  color: var(--mb-muted);
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+.mb-rules li button {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  color: var(--mb-ink);
+  background: none;
+}
+.mb-rules .mb-add-item {
+  margin: 0;
+}
+
+/* ---- Meal times ---- */
+.mb-household {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  max-width: 620px;
+}
+.mb-household > .mb-button {
+  justify-self: start;
+}
+.mb-household ul {
+  display: grid;
+  gap: 1.2rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mb-household li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.6rem;
+}
+.mb-household__fields {
+  display: grid;
+  align-items: end;
+  gap: 0.6rem;
+  grid-template-columns: 1.1fr 0.9fr 44px;
+}
+.mb-household__fields .mb-field:first-child {
+  grid-column: 1 / -1;
+}
+.mb-weekdays {
+  display: flex;
+  gap: 0.25rem;
+}
+.mb-weekdays button {
+  min-width: 0;
+  aspect-ratio: 1;
+  flex: 0 1 44px;
+  padding: 0;
+  border: 1px solid var(--mb-line-strong);
+  border-radius: 50%;
+  color: var(--mb-ink);
+  background: var(--mb-surface);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+.mb-weekdays button[aria-pressed='true'] {
+  border-color: var(--mb-ink);
+  color: #fff;
+  background: var(--mb-ink);
+}
+.mb-weekdays button:disabled {
+  opacity: 1;
+}
+
+/* ---- Recipe detail: rating, estimates and choosing its meal ---- */
+.mb-recipe-facts {
+  display: grid;
+  gap: 0.35rem;
+  margin: 1rem 0 0.9rem;
+}
+.mb-recipe-facts .mb-macros {
+  font-size: 1.15rem;
+}
+.mb-recipe-facts .mb-meta-row {
+  margin: 0;
+}
+.mb-rating {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 1.4rem;
+  margin: 0.8rem 0 1.1rem;
+}
+.mb-stars {
+  display: flex;
+  margin-left: -0.6rem;
+}
+.mb-stars button {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  color: var(--mb-control-line);
+  background: none;
+}
+.mb-stars .is-on {
+  color: var(--mb-ink);
+}
+.mb-stars .is-on svg {
+  fill: var(--mb-butter);
+}
+.mb-segments {
+  display: flex;
+  overflow: hidden;
+  border: 1px solid var(--mb-line-strong);
+  border-radius: 12px;
+}
+.mb-segments button {
+  min-height: 44px;
+  padding: 0 0.75rem;
+  border: 0;
+  border-left: 1px solid var(--mb-line);
+  color: var(--mb-ink);
+  background: var(--mb-surface);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+.mb-segments button:first-child {
+  border-left: 0;
+}
+.mb-segments button[aria-pressed='true'] {
+  color: #fff;
+  background: var(--mb-ink);
+}
+.mb-segments button:focus-visible {
+  outline-offset: -4px;
+}
+.mb-cook-for {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+}
+.mb-cook-for select {
+  min-height: 46px;
+  padding: 0 0.7rem;
+  border: 1px solid var(--mb-line-strong);
+  border-radius: 12px;
+  color: var(--mb-ink);
+  background: var(--mb-surface);
+  font-weight: 600;
+}
+.mb-similar {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mb-similar li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.1rem 1rem;
+  padding: 0.6rem 0;
+  border-top: 1px solid var(--mb-line);
+  font-size: 0.92rem;
+}
+.mb-similar a {
+  color: var(--mb-ink);
+  font-weight: 600;
+  text-underline-offset: 3px;
+}
+.mb-ingredient-list small {
+  margin-left: 0.5rem;
+  color: var(--mb-ready);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+.mb-number-fields {
+  display: grid;
+  align-items: end;
+  gap: 0.65rem;
+  grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
+}
+.mb-card-note {
+  margin: 0.4rem 0 0;
+  color: var(--mb-ink-soft);
+  font-size: 0.85rem;
+}
+
+/* ---- Shop ---- */
+.mb-put-away {
+  display: flex;
+  max-width: 560px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  margin: 0 0 1.2rem;
+  padding: 0.7rem 0.9rem;
+  border-radius: 14px;
+  background: var(--mb-ready-soft);
+}
+.mb-shop-check .mb-home-note {
+  color: var(--mb-ready);
+}
+.mb-shop-home ul {
+  max-width: 560px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+@media (min-width: 760px) {
+  .mb-household__fields {
+    grid-template-columns: 1.4fr 1fr 0.8fr 44px;
+  }
+  .mb-household__fields .mb-field:first-child {
+    grid-column: auto;
+  }
+}
+@media (min-width: 1000px) {
+  .mb-kitchen__grid {
+    gap: 3rem;
+    grid-template-columns: minmax(0, 1.7fr) minmax(280px, 1fr);
+  }
+  .mb-quick-add {
+    grid-template-columns: 2fr 0.8fr 0.8fr 1fr auto;
+  }
+  .mb-quick-add .mb-field:first-child,
+  .mb-quick-add .mb-button {
+    grid-column: auto;
+  }
+}

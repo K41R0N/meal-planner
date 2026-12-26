@@ -1,9 +1,23 @@
-import type { AppState } from './types';
+import type { AppState, MealType } from './types';
 import { experienceEngine as food } from './experience';
+import { mealTimesOn } from './household';
 
+/** Brings each of today's meals in line with a confirmed or swapped week. */
 export function reconcileToday(state: AppState, date: string, mode: 'confirm' | 'swap'): AppState {
+  const slots = new Set([
+    ...mealTimesOn(state, date).map((item) => item.slot),
+    state.experience!.preferredSlot,
+  ]);
+  return [...slots].reduce((next, slot) => reconcileMeal(next, date, slot, mode), state);
+}
+
+function reconcileMeal(
+  state: AppState,
+  date: string,
+  slot: MealType,
+  mode: 'confirm' | 'swap',
+): AppState {
   const experience = state.experience!;
-  const slot = experience.preferredSlot;
   const today = food.today(state, date, slot);
   const daily = today.choice;
   if (!daily || (today.status !== 'uncooked' && !(mode === 'swap' && today.status === 'ready')))
@@ -41,9 +55,15 @@ export function reconcileToday(state: AppState, date: string, mode: 'confirm' | 
 
 export function resolveCookingContext(
   state: AppState,
-  input: { recipeId: string; date: string; choiceId?: string; weekId?: string },
+  input: {
+    recipeId: string;
+    date: string;
+    slot: MealType;
+    choiceId?: string;
+    weekId?: string;
+  },
 ) {
-  const slot = state.experience!.preferredSlot;
+  const { slot } = input;
   let working = state;
   const weekly = state.experience!.weeks.find(
     (week) =>

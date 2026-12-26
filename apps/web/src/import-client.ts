@@ -53,7 +53,8 @@ export async function getImportCapabilities(signal?: AbortSignal): Promise<Impor
     || typeof (body as { captions?: unknown }).captions !== 'boolean'
     || (body as { reviewRequired?: unknown }).reviewRequired !== true
     || (body as { estimatesNutrition?: unknown }).estimatesNutrition !== false) {
-    throw new RecipeImportRequestError('CAPABILITIES_INVALID', 'The import service returned an unexpected availability response.', true);
+    // A copy of the app without its import server answers with its own page instead.
+    return { available: false, captions: false, reviewRequired: true, estimatesNutrition: false };
   }
   return body as ImportCapabilities;
 }

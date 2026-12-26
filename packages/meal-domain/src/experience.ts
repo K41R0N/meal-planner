@@ -1,6 +1,7 @@
 import { perServingNutrition } from './nutrition';
 import { validateRecipes } from './validation';
 import { validateExperienceState, validateTimestamp } from './experience-validation';
+import { emptyExperience, mealTimesOn, peopleAtHome, suggestRecipes } from './household';
 import type { ExperienceEngine } from './experience-api';
 import type {
   BatchChoice,
@@ -96,6 +97,14 @@ const cloneRecipe = (recipe: Recipe): Recipe => ({
   nutrition: cloneNutrition(recipe.nutrition),
   reportedNutrition: cloneNutrition(recipe.reportedNutrition),
   dataGaps: [...recipe.dataGaps],
+  ...(recipe.estimates === undefined
+    ? {}
+    : {
+        estimates: {
+          ...recipe.estimates,
+          similar: recipe.estimates.similar.map((item) => ({ ...item })),
+        },
+      }),
   ...(recipe.sourceEvidence === undefined ? {} : { sourceEvidence: { ...recipe.sourceEvidence } }),
 });
 
@@ -105,24 +114,6 @@ const cloneTimers = (timers: CookingTimer[]): CookingTimer[] =>
 const todayId = (date: string, slot: MealType): string => `today:${date}:${slot}`;
 const now = (): string => new Date().toISOString();
 
-const emptyExperience = (): ExperienceState => ({
-  version: 1,
-  dailyChoices: [],
-  sessions: [],
-  batches: [],
-  weeks: [],
-  activeWeekId: null,
-  oneOffs: [],
-  recipeProfiles: {},
-  purchaseMatches: [],
-  groceryCoverage: {},
-  purchases: [],
-  manualItems: [],
-  lastPlanRequest: null,
-  groceryChanges: {},
-  aisleOverrides: {},
-  preferredSlot: 'dinner',
-});
 
 const newRecipeProfile = (yieldUnit: string): RecipeProfile => ({
   yieldUnit,
@@ -275,21 +266,13 @@ const activePlannedUse = (
   return choice ? { week, use, choice } : null;
 };
 
-const usableSavedRecipes = (recipes: Recipe[], slot?: MealType): Recipe[] =>
-  recipes
-    .filter(
-      (recipe) =>
-        recipe.name.trim().length > 0 && recipe.ingredients.length > 0 && recipe.steps.length > 0,
-    )
-    .slice()
-    .sort((left, right) => {
-      if (left.favorite !== right.favorite) return left.favorite ? -1 : 1;
-      if (slot && left.roles.includes(slot) !== right.roles.includes(slot))
-        return left.roles.includes(slot) ? -1 : 1;
-      if (left.viewCount !== right.viewCount)
-        return (right.viewCount ?? -1) - (left.viewCount ?? -1);
-      return left.name.localeCompare(right.name) || left.id.localeCompare(right.id);
-    });
+/** The recipes on the other meals of the day, so one day does not repeat a dish by itself. */
+const otherMealsOf = (state: AppState, date: string, slot: MealType): Set<string> =>
+  new Set(
+    state
+      .experience!.dailyChoices.filter((choice) => choice.date === date && choice.slot !== slot)
+      .map((choice) => choice.recipeId),
+  );
 
 const nutritionPerUnit = (
   recipe: Recipe,
@@ -386,8 +369,13 @@ const todayContext = (state: AppState, date: string, slot: MealType): TodayConte
       use: null,
       status: 'empty',
       reason: 'No meal selected yet.',
+      portions: peopleAtHome(state),
       plannedSourceServings: 0,
     };
+  // A meal outside a planned batch is cooked for the people eating it.
+  const forPeople = (recipeId: string | undefined, portions: number): number =>
+    portions *
+    ((recipeId && experience.recipeProfiles[recipeId]?.sourceUnitsPerPortion) || 1);
   const choice =
     experience.dailyChoices.find((item) => item.date === date && item.slot === slot) ?? null;
   if (choice === null) {
@@ -410,7 +398,10 @@ const todayContext = (state: AppState, date: string, slot: MealType): TodayConte
       use: planned?.use ?? null,
       status: recipe === null ? 'empty' : 'uncooked',
       reason: recipe === null ? 'No meal selected yet.' : 'A planned meal is available to choose.',
-      plannedSourceServings: planned?.choice.sourceServings ?? recipe?.baseServings ?? 0,
+      portions: planned?.use.portions ?? peopleAtHome(state),
+      plannedSourceServings:
+        planned?.choice.sourceServings ??
+        (recipe ? forPeople(recipe.id, peopleAtHome(state)) : 0),
     };
   }
   const batch =
@@ -427,6 +418,7 @@ const todayContext = (state: AppState, date: string, slot: MealType): TodayConte
     session?.recipeSnapshot ??
     state.recipes.find((item) => item.id === choice.recipeId) ??
     null;
+  const portions = choice.portions ?? useMatch?.use.portions ?? peopleAtHome(state);
   const availableUnits = batch === null ? 0 : available(state, batch.id);
   const status: TodayContext['status'] =
     choice.logId !== null
@@ -457,8 +449,11 @@ const todayContext = (state: AppState, date: string, slot: MealType): TodayConte
     use: useMatch?.use ?? null,
     status,
     reason,
+    portions,
     plannedSourceServings:
-      useMatch?.choice.sourceServings ?? session?.sourceServings ?? recipe?.baseServings ?? 0,
+      session?.sourceServings ??
+      useMatch?.choice.sourceServings ??
+      (recipe ? forPeople(recipe.id, portions) : 0),
   };
 };
 
@@ -518,6 +513,8 @@ const choose = (
     batchId: batch?.id ?? null,
     sessionId: null,
     logId: null,
+    // A planned meal brings its own number of portions.
+    ...(use || existing?.portions === undefined ? {} : { portions: existing.portions }),
   };
   nextExperience = {
     ...nextExperience,
@@ -558,8 +555,34 @@ export const experienceEngine: ExperienceEngine = {
       (batch) => available(working, batch.id) > 0 && batch.recipeSnapshot.roles.includes(slot),
     );
     if (ready) return choose(working, date, slot, ready.recipeId, { batchId: ready.id }, 'ready');
-    const saved = usableSavedRecipes(working.recipes, slot)[0];
+    const saved = suggestRecipes(working, slot, { exclude: otherMealsOf(working, date, slot) })[0];
     return saved ? choose(working, date, slot, saved.id, undefined, 'book') : working;
+  },
+
+  ensureDay(state, date) {
+    let working = ensure(state);
+    for (const { slot } of mealTimesOn(working, date))
+      working = experienceEngine.ensureToday(working, date, slot);
+    // The meal in focus may be one the household does not usually eat.
+    return experienceEngine.ensureToday(working, date, working.experience!.preferredSlot);
+  },
+
+  setPortions(state, date, slot, portions) {
+    const working = experienceEngine.ensureToday(state, date, slot);
+    const wanted = finitePositive(portions, 'Portions');
+    if (wanted > 50) return fail('Portions must be at most 50.');
+    const experience = working.experience!;
+    const current = experience.dailyChoices.find(
+      (choice) => choice.date === date && choice.slot === slot,
+    );
+    if (!current) return fail('Choose a meal before setting its portions.');
+    if (current.logId !== null) return fail('This meal is already logged.');
+    return withExperience(working, {
+      ...experience,
+      dailyChoices: experience.dailyChoices.map((choice) =>
+        choice.id === current.id ? { ...choice, portions: wanted } : choice,
+      ),
+    });
   },
 
   today(state, date, slot) {
@@ -572,17 +595,53 @@ export const experienceEngine: ExperienceEngine = {
     return choose(state, date, slot, recipeId, context, 'pinned');
   },
 
-  nextMeal(state, date, slot) {
+  nextMeal(state, date, slot, time) {
     const working = ensureTodayForNext(state, date, slot);
     const experience = working.experience!;
     const current = experience.dailyChoices.find(
       (choice) => choice.date === date && choice.slot === slot,
     );
-    const choices = usableSavedRecipes(working.recipes, slot).filter(
-      (recipe) => recipe.id !== current?.recipeId,
-    );
-    if (choices.length === 0) return working;
-    return choose(working, date, slot, choices[0].id, undefined, 'book');
+    // Walks the suggestions in order and wraps, so every one is seen before any repeats.
+    const suggestions = suggestRecipes(working, slot, {
+      time,
+      exclude: otherMealsOf(working, date, slot),
+    });
+    const at = suggestions.findIndex((recipe) => recipe.id === current?.recipeId);
+    const next = suggestions[(at + 1) % (suggestions.length || 1)];
+    if (!next || next.id === current?.recipeId) return working;
+    return choose(working, date, slot, next.id, undefined, 'book');
+  },
+
+  startAhead(state, recipeId, sourceServings, context) {
+    const working = ensure(state);
+    const sessionId = nonEmptyText(context.id, 'Cooking session id');
+    const recipe = working.recipes.find((item) => item.id === recipeId);
+    if (!recipe) return fail(`Saved recipe "${recipeId}" was not found.`);
+    if (recipe.baseServings === null)
+      return fail('Say how many this recipe serves before cooking it ahead.');
+    if (working.experience!.sessions.some((session) => session.id === sessionId))
+      return fail(`Cooking session id "${sessionId}" is already in use.`);
+    const startedAt = now();
+    return withExperience(working, {
+      ...working.experience!,
+      sessions: [
+        ...working.experience!.sessions,
+        {
+          id: sessionId,
+          recipeId,
+          recipeSnapshot: cloneRecipe(recipe),
+          sourceServings: finitePositive(sourceServings, 'Cooking source servings'),
+          stepIndex: 0,
+          checkedIngredientIds: [],
+          timers: [],
+          startedAt,
+          updatedAt: startedAt,
+          finishedAt: null,
+          weekId: context.weekId,
+          choiceId: null,
+        },
+      ],
+    });
   },
 
   startCook(state, recipeId, sourceServings, context) {
@@ -826,6 +885,8 @@ export const experienceEngine: ExperienceEngine = {
     if (working.logs.some((log) => log.id === id)) return working;
     const consumedUnits = finitePositive(units, 'Consumed portions');
     const consumedDate = realDate(date, 'Consumption date');
+    const yours = finitePositive(context?.yours ?? consumedUnits, 'Your portions');
+    if (yours > consumedUnits) return fail('You cannot have more than was eaten.');
     const left = available(working, batchId);
     if (consumedUnits > left) return fail(`Only ${left} prepared portions are available.`);
     const dailyChoiceId = context?.dailyChoiceId ?? batch.choiceId;
@@ -853,8 +914,8 @@ export const experienceEngine: ExperienceEngine = {
       date: consumedDate,
       recipeId: batch.recipeId,
       name: batch.recipeSnapshot.name,
-      servings: consumedUnits,
-      nutritionSnapshot: scaleNutrition(batch.nutritionPerUnit, consumedUnits),
+      servings: yours,
+      nutritionSnapshot: scaleNutrition(batch.nutritionPerUnit, yours),
       createdAt: now(),
       batchId,
       batchUnits: consumedUnits,

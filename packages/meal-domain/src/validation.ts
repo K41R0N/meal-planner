@@ -12,6 +12,7 @@ import {
   type PlanConfig,
   type PlannedMeal,
   type Recipe,
+  type RecipeEstimates,
   type WeekPlan,
 } from './types';
 import { buildShoppingList } from './shopping';
@@ -258,12 +259,48 @@ const recipe = (value: unknown, path: string): Recipe => {
     image: nullableImage(value.image, `${path}.image`),
     prepMinutes: finiteNonNegativeOrNull(value.prepMinutes, `${path}.prepMinutes`),
     cookMinutes: finiteNonNegativeOrNull(value.cookMinutes, `${path}.cookMinutes`),
+    ...(value.waitMinutes === undefined ? {} : { waitMinutes: finiteNonNegative(value.waitMinutes, `${path}.waitMinutes`) }),
+    ...(value.servingUnit === undefined ? {} : { servingUnit: text(value.servingUnit, `${path}.servingUnit`) }),
+    ...(value.estimates === undefined ? {} : { estimates: estimates(value.estimates, `${path}.estimates`) }),
     mealPrepRating,
     mealPrepNotes: text(value.mealPrepNotes, `${path}.mealPrepNotes`, true),
     dataGaps: stringArray(dataGaps, `${path}.dataGaps`),
     favorite,
     addedAt: timestamp(value.addedAt, `${path}.addedAt`),
     ...(value.sourceEvidence === undefined ? {} : {sourceEvidence: sourceEvidence(value.sourceEvidence,`${path}.sourceEvidence`)}),
+  };
+};
+
+const estimateKind = (value: unknown, path: string): 'stated' | 'estimated' => {
+  if (value !== 'stated' && value !== 'estimated') return fail(path, 'must be stated or estimated.');
+  return value;
+};
+
+const estimates = (value: unknown, path: string): RecipeEstimates => {
+  if (!isRecord(value)) return fail(path, 'must describe where the figures come from.');
+  if (!Array.isArray(value.similar)) return fail(`${path}.similar`, 'must be an array.');
+  const figure = (raw: Record<string, unknown>, key: string, at: string): number | null =>
+    raw[key] === undefined ? null : finiteNonNegativeOrNull(raw[key], `${at}.${key}`);
+  return {
+    nutrition: estimateKind(value.nutrition, `${path}.nutrition`),
+    time: estimateKind(value.time, `${path}.time`),
+    note: text(value.note, `${path}.note`, true),
+    observedAt: dateOnly(value.observedAt, `${path}.observedAt`),
+    similar: value.similar.map((raw, index) => {
+      const at = `${path}.similar[${index}]`;
+      if (!isRecord(raw)) return fail(at, 'must be a similar recipe.');
+      return {
+        name: text(raw.name, `${at}.name`),
+        url: httpUrl(raw.url, `${at}.url`),
+        prepMinutes: figure(raw, 'prepMinutes', at),
+        cookMinutes: figure(raw, 'cookMinutes', at),
+        waitMinutes: figure(raw, 'waitMinutes', at),
+        calories: figure(raw, 'calories', at),
+        protein: figure(raw, 'protein', at),
+        carbs: figure(raw, 'carbs', at),
+        fat: figure(raw, 'fat', at),
+      };
+    }),
   };
 };
 

@@ -12,7 +12,7 @@ A successful week is one the person can shop for and actually cook, not simply s
 
 ## What is already decided
 
-The app opens **Today's recipe**, with a state-matched next action whether the person has cooked it yet or not. The four main destinations are Today, My week, Recipe book and Shop. History, goals, importing, settings and advanced organization remain secondary. Card identity and the Atlantic/oyster/citrus language apply to desktop and Android alike. `PRODUCT.md`, `DESIGN.md` and [the interaction contract](docs/experience/interaction-contract.md) own these delivered behavior rules.
+The app opens **today's meals**, with a state-matched next action whether the person has cooked it yet or not. The five main destinations are Today, Week, Recipes, Shop and Kitchen. History, goals, importing, settings and advanced organization remain secondary. Card identity and the visual language apply to desktop and Android alike. `PRODUCT.md`, `DESIGN.md` and [the interaction contract](docs/experience/interaction-contract.md) own these delivered behavior rules.
 
 Planning, cooking, available prepared portions and actual eating remain separate. The user controls recipe labels and suitability; unknown facts stay unknown. Personal recipe access, correction and export must not become subscription leverage. Native Android is the first proposed commercial client alongside responsive web; an account is useful for sync and entitlements, not a reason to block the local cooking loop.
 

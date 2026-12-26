@@ -1,4 +1,4 @@
-import { isReviewBuild } from '../asset-url';
+
 import { useAsk } from '../experience/confirm';
 import {
   AlertCircle,
@@ -359,7 +359,7 @@ export function RecipeImport({
     }
     if (capabilities?.available === false) {
       setError(
-        'YouTube import is temporarily unavailable. Keep this link here and try again later.',
+        'YouTube links cannot be read here yet. You can write the recipe in yourself.',
       );
       return;
     }
@@ -522,9 +522,7 @@ export function RecipeImport({
         <p className="import-callout import-callout--warning" role="status">
           <AlertCircle size={18} />
           <span>
-            {isReviewBuild
-              ? 'This test version has no import service, so links cannot be read here. You can still type a recipe in yourself from the recipe book.'
-              : 'Import is not available right now. Your link and notes stay on this device so you can try again later.'}
+            YouTube links cannot be read here yet. You can write a recipe in yourself from the recipe book.
           </span>
         </p>
       )}
