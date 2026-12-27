@@ -35,8 +35,10 @@ const openSettings = (page: Page) =>
   page.getByRole('button', { name: 'Settings and backup' }).click();
 
 /** The planned meals in calendar order: day, time and recipe. */
-const calendarMeals = (page: Page): Promise<string[]> =>
-  page
+const calendarMeals = async (page: Page): Promise<string[]> => {
+  // Reading the blocks does not wait by itself, so the calendar has to be on screen first.
+  await expect(page.locator('.mb-cal')).toBeVisible();
+  return page
     .locator('.mb-block--meal')
     .evaluateAll((blocks) =>
       blocks.map(
@@ -44,6 +46,7 @@ const calendarMeals = (page: Page): Promise<string[]> =>
           `${block.closest('section')!.getAttribute('aria-label')} | ${block.querySelector('strong')!.textContent}`,
       ),
     );
+};
 
 /** The first meal of the day; the household starts with breakfast and a late lunch. */
 const breakfast = (page: Page) =>
