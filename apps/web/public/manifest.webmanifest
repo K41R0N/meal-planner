@@ -7,7 +7,7 @@
   "display": "standalone",
   "orientation": "portrait-primary",
   "background_color": "#ffffff",
-  "theme_color": "#4a1942",
+  "theme_color": "#1d3fae",
   "description": "A private recipe book, weekly prep planner, grocery list and actual-portion food log. Your data stays on this device.",
   "share_target": {
     "action": "/",

@@ -1,6 +1,6 @@
 # Mealbook MCP server
 
-Every feature of Mealbook as tools for an assistant such as Claude: plan and change a week, choose today's meals and portions, cook, log food, shop, manage the kitchen, set never-use foods and staples, rate and edit recipes, and change meal times. It uses the same typed commands as the app, and `tests/mcp.test.ts` fails if a command has no tool.
+Every feature of Mealbook as tools for an assistant such as Claude: plan and change a week (one meal at a time if wanted), choose today's meals and portions, cook, log food, shop, manage the kitchen, set never-use foods and staples, rate and edit recipes, and change meal times. It uses the same typed commands as the app, and `tests/mcp.test.ts` fails if a command has no tool.
 
 **It is not hosted.** The app keeps its book in the browser, which a server cannot read. Connecting an assistant to the real book needs the later Cloudflare database and sign-in (D022).
 

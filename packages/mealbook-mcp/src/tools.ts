@@ -3,9 +3,14 @@ import {
   ApplicationError,
   activeWeek,
   filterRecipes,
+  habitRequest,
+  openMeals,
+  planningHabits,
   previewSwap,
+  withPlanningDate,
   standingOf,
   sumNutrition,
+  shoppingWeek,
   suggestRecipes,
   kitchenFit,
   weekCalendar,
@@ -98,13 +103,17 @@ const weekIn = (state: AppState, id?: string) => {
     throw new ApplicationError('NOT_FOUND', 'There is no week plan yet. Use plan_week first.');
   return week;
 };
+const addDays = (from: string, days: number): string => {
+  const [year, month, day] = from.split('-').map(Number);
+  return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
+};
 const today = async (context: ToolContext) => dayView(await stateOf(context), context.today);
 const currentWeek = async (context: ToolContext) => {
   const state = await stateOf(context);
   return weekView(state, weekIn(state));
 };
-const shopping = (state: AppState) => {
-  const list = purchasePlanning.buildList(state, activeWeek(state));
+const shopping = (state: AppState, date: string) => {
+  const list = purchasePlanning.buildList(state, shoppingWeek(state, date));
   const open = list.items.filter((item) => !item.covered);
   const home = (item: (typeof open)[number]) =>
     item.atHome?.kind === 'staple' || item.atHome?.kind === 'enough';
@@ -276,6 +285,9 @@ export const mealbookTools: MealbookTool[] = [
       const state = await stateOf(context);
       return {
         week: weekView(state, weekIn(state, input.weekId)),
+        openMeals: withPlanningDate(context.today, () =>
+          openMeals(state, weekIn(state, input.weekId)),
+        ).map(({ date, slot }) => ({ date, meal: slot })),
         savedWeeks: state.experience!.weeks.map(({ id, label, weekStart, confirmed }) => ({
           id,
           label,
@@ -387,7 +399,7 @@ export const mealbookTools: MealbookTool[] = [
       'What to buy for the current week and any single recipes, with what the kitchen list and staples already cover shown apart.',
     kind: 'read',
     input: {},
-    run: async (_input, context) => shopping(await stateOf(context)),
+    run: async (_input, context) => shopping(await stateOf(context), context.today),
   }),
   tool({
     name: 'get_kitchen',
@@ -436,12 +448,16 @@ export const mealbookTools: MealbookTool[] = [
   tool({
     name: 'get_settings',
     title: 'Household settings',
-    description: 'How many people eat, the meal times and weekdays, and the daily targets.',
+    description:
+      'How many people eat, the meal times and weekdays, the planning habits, and the daily targets.',
     kind: 'read',
     input: {},
     run: async (_input, context) => {
       const state = await stateOf(context);
-      return { household: state.experience!.household, dailyTargets: state.targets };
+      return {
+        household: { ...state.experience!.household, planning: planningHabits(state) },
+        dailyTargets: state.targets,
+      };
     },
   }),
   tool({
@@ -536,29 +552,33 @@ export const mealbookTools: MealbookTool[] = [
     name: 'plan_week',
     title: 'Plan a week',
     description:
-      'Drafts a week from the recipe book for the household’s meals. It becomes the current week but stays a draft until confirm_week. Ratings, never-use foods and ready food are respected.',
+      'Drafts a week from the recipe book. Only weekStart is needed: everything left out follows the household’s planning habits, including the usual times to cook ahead. It becomes the current week but stays a draft until confirm_week. Ratings, never-use foods and ready food are respected.',
     kind: 'change',
     input: {
       weekStart: date,
       days: z.number().int().min(1).max(7).default(7),
       meals: z.array(meal).min(1).optional().describe('Defaults to the household’s meals'),
       people: z.number().positive().max(50).optional(),
-      recipes: z.number().int().min(1).max(14).default(5).describe('How many different recipes'),
+      recipes: z.number().int().min(1).max(14).optional().describe('How many different recipes'),
       portions: z.number().positive().optional().describe('Defaults to every meal for everyone'),
       cookingWindows: z
         .array(z.object({ date, startTime: time, minutes: z.number().int().min(10).max(720) }))
-        .default([])
-        .describe('When there is time to cook ahead. Without any, batches are cooked on the day.'),
+        .optional()
+        .describe('When there is time to cook ahead. An empty list cooks everything on the day.'),
       time: withinTime.optional(),
       without: z.array(z.string().min(1)).default([]),
       maxCalories: z.number().positive().optional(),
       minProtein: z.number().min(0).optional(),
       onlyWhatFits: z.boolean().default(false).describe('Refuse recipes that miss the windows'),
-      useReadyFood: z.boolean().default(true),
+      useReadyFood: z.boolean().optional(),
     },
     run: async (input, context) => {
       const state = await stateOf(context);
       const { household } = state.experience!;
+      const habits = planningHabits(state);
+      const usual = habitRequest(state, input.weekStart, (index) =>
+        context.newId(`usual${index + 1}`),
+      );
       const slots = input.meals ?? household.mealTimes.map((item) => item.slot);
       const people = input.people ?? household.people;
       const meals = [
@@ -569,14 +589,16 @@ export const mealbookTools: MealbookTool[] = [
         days: input.days,
         people,
         slots,
-        distinctRecipes: Math.min(input.recipes, input.days * slots.length),
+        distinctRecipes: Math.min(input.recipes ?? habits.recipes, meals),
         targetPortions: input.portions ?? meals * people,
-        windows: input.cookingWindows.map((window, index) => ({
-          id: context.newId(`window${index + 1}`),
-          date: window.date,
-          startTime: window.startTime,
-          availableMinutes: window.minutes,
-        })),
+        windows: input.cookingWindows
+          ? input.cookingWindows.map((window, index) => ({
+              id: context.newId(`window${index + 1}`),
+              date: window.date,
+              startTime: window.startTime,
+              availableMinutes: window.minutes,
+            }))
+          : usual.windows.filter((window) => window.date < addDays(input.weekStart, input.days)),
         filters: {
           ...defaultFilters(),
           excludeIngredients: input.without,
@@ -584,10 +606,10 @@ export const mealbookTools: MealbookTool[] = [
             ...(input.maxCalories === undefined ? {} : { calories: { max: input.maxCalories } }),
             ...(input.minProtein === undefined ? {} : { protein: { min: input.minProtein } }),
           },
-          ...(input.time ? { time: input.time } : {}),
+          ...((input.time ?? habits.time) ? { time: (input.time ?? habits.time)! } : {}),
         },
         strictTiming: input.onlyWhatFits,
-        reuseReady: input.useReadyFood,
+        reuseReady: input.useReadyFood ?? habits.useReady,
         reuseOneOffs: true,
       };
       await context.send({ type: 'week.propose', weekId: context.newId('week'), request });
@@ -609,10 +631,19 @@ export const mealbookTools: MealbookTool[] = [
     name: 'change_week',
     title: 'Change the week',
     description:
-      'One change to the current week: add or swap a recipe, change a batch’s portions, move or skip a meal, keep a batch, add, move or remove a cooking window, assign a batch to one, draw fresh ideas, or switch to another saved week. IDs come from get_week.',
+      'One change to the current week: put a recipe on a meal or take a meal off, move or skip a meal, change its portions, add or swap a recipe, change a batch’s portions, keep a batch, add, move or remove a cooking window, assign a batch to one, start an empty week, fill the open meals, draw fresh ideas, or switch to another saved week. IDs come from get_week. A meal moved onto another trades places with it.',
     kind: 'change',
     input: {
       change: z.discriminatedUnion('action', [
+        z.object({ action: z.literal('start_empty'), weekStart: date }),
+        z.object({ action: z.literal('fill_open_meals') }),
+        z.object({ action: z.literal('put_on'), recipeId: z.string(), date, meal }),
+        z.object({ action: z.literal('take_off'), plannedMealId: z.string() }),
+        z.object({
+          action: z.literal('set_meal_portions'),
+          plannedMealId: z.string(),
+          portions: z.number().positive().max(50),
+        }),
         z.object({
           action: z.literal('add_recipe'),
           recipeId: z.string(),
@@ -667,6 +698,34 @@ export const mealbookTools: MealbookTool[] = [
     run: async ({ change }, context) => {
       const state = await stateOf(context);
       switch (change.action) {
+        case 'start_empty':
+          await context.send({
+            type: 'week.start',
+            weekId: context.newId('week'),
+            weekStart: change.weekStart,
+          });
+          break;
+        case 'fill_open_meals':
+          await context.send({ type: 'week.fill' });
+          break;
+        case 'put_on':
+          await context.send({
+            type: 'week.placeRecipe',
+            recipeId: change.recipeId,
+            date: change.date,
+            slot: change.meal,
+          });
+          break;
+        case 'take_off':
+          await context.send({ type: 'week.clearMeal', useId: change.plannedMealId });
+          break;
+        case 'set_meal_portions':
+          await context.send({
+            type: 'week.setMealPortions',
+            useId: change.plannedMealId,
+            portions: change.portions,
+          });
+          break;
         case 'add_recipe': {
           const units =
             state.experience!.recipeProfiles[change.recipeId]?.sourceUnitsPerPortion ?? 1;
@@ -853,9 +912,9 @@ export const mealbookTools: MealbookTool[] = [
   }),
   tool({
     name: 'set_household',
-    title: 'Meal times and people',
+    title: 'Meal times, people and planning habits',
     description:
-      'Sets how many people eat and the full list of meal times. Send every meal time you want to keep. Weekdays: 0 is Sunday.',
+      'Sets how many people eat and the full list of meal times. Send every meal time you want to keep. Planning habits are what every suggested week starts from; left out, they stay as they are. Weekdays: 0 is Sunday.',
     kind: 'change',
     input: {
       people: z.number().positive().max(50),
@@ -870,12 +929,30 @@ export const mealbookTools: MealbookTool[] = [
           }),
         )
         .min(1),
+      planning: z
+        .object({
+          recipes: z.number().int().min(1).max(14).describe('Different recipes in a week'),
+          time: withinTime.nullable().describe('The longest recipe to suggest, or null for any'),
+          prep: z
+            .array(
+              z.object({
+                weekday: z.number().int().min(0).max(6),
+                startTime: time,
+                minutes: z.number().int().min(10).max(720),
+              }),
+            )
+            .max(14)
+            .describe('Weekly times to cook ahead'),
+          useReady: z.boolean().describe('Plan ready food before cooking more'),
+        })
+        .optional(),
     },
     run: async (input, context) => {
       await context.send({
         type: 'household.set',
         household: {
           people: input.people,
+          ...(input.planning ? { planning: input.planning } : {}),
           mealTimes: input.mealTimes.map(({ meal: slot, ...rest }) => ({ slot, ...rest })),
         },
       });
@@ -1306,7 +1383,7 @@ export const mealbookTools: MealbookTool[] = [
       }
       const state = await stateOf(context);
       return {
-        ...shopping(state),
+        ...shopping(state, context.today),
         handWritten: state.experience!.manualItems,
       };
     },

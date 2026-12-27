@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 // EV-03: the core loop and backup behavior in the production build (roadmap stage 0 gate).
 
@@ -26,34 +26,52 @@ const watch = (page: Page): string[] => {
 };
 
 const go = (page: Page, destination: string) =>
-  page.getByRole('navigation').getByRole('button', { name: destination, exact: true }).click();
-
-/** Phone has a header settings button; the wider layout lists Settings & backup in its navigation. */
-const openSettings = (page: Page) =>
   page
-    .getByRole('button', { name: /^(Open settings|Settings & backup)$/ })
-    .filter({ visible: true })
-    .first()
+    .getByRole('navigation')
+    .getByRole('button', { name: new RegExp(`^${destination}`) })
     .click();
+
+const openSettings = (page: Page) =>
+  page.getByRole('button', { name: 'Settings and backup' }).click();
+
+/** The planned meals in calendar order: day, time and recipe. */
+const calendarMeals = (page: Page): Promise<string[]> =>
+  page
+    .locator('.mb-block--meal')
+    .evaluateAll((blocks) =>
+      blocks.map(
+        (block) =>
+          `${block.closest('section')!.getAttribute('aria-label')} | ${block.querySelector('strong')!.textContent}`,
+      ),
+    );
 
 /** The first meal of the day; the household starts with breakfast and a late lunch. */
 const breakfast = (page: Page) =>
   page.getByRole('list', { name: 'Today’s meals' }).getByRole('listitem').first();
+
+/** One meal is open at a time; which one starts open depends on the time of day. */
+const openMeal = async (page: Page, name: string) => {
+  const meal = page
+    .getByRole('list', { name: 'Today’s meals' })
+    .getByRole('listitem')
+    .filter({ has: page.getByRole('heading', { name, exact: true }) });
+  await expect(meal).toBeVisible();
+  const closed = meal.locator('.mb-meal__open');
+  if (await closed.isVisible()) await closed.click();
+  await expect(meal.locator('.mb-macros')).toBeVisible();
+};
 
 const leftCount = async (page: Page): Promise<number> =>
   Number((await page.getByText(/^\d+(\.\d+)? left$/).innerText()).replace(' left', ''));
 
 const confirmWeek = async (page: Page): Promise<string[]> => {
   await go(page, 'Week');
-  const main = page.locator('main');
-  await main.getByLabel('Different recipes', { exact: true }).fill('3');
-  await main.getByRole('button', { name: 'Suggest a week' }).click();
-  const names = await main.locator('.mb-batch-card h2').allInnerTexts();
-  // Food that is already ready gets its own card beside a fresh batch of the same recipe.
-  expect(new Set(names).size).toBe(3);
-  await main.getByRole('button', { name: 'Confirm my week' }).click();
+  await page.getByRole('button', { name: 'Suggest my week' }).click();
+  const meals = await calendarMeals(page);
+  expect(meals).toHaveLength(14);
+  await page.getByRole('button', { name: 'Confirm week' }).click();
   await expect(page.getByText('Week confirmed.')).toBeVisible();
-  return names;
+  return meals;
 };
 
 test('Today → cook → ready food → eat → Undo → week → shop, surviving reloads', async ({
@@ -64,6 +82,8 @@ test('Today → cook → ready food → eat → Undo → week → shop, survivin
   await expect(breakfast(page).getByRole('heading', { name: 'Breakfast' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Start cooking' })).toHaveCount(2);
   // Every meal states its calories, macros and time.
+  await expect(page.getByText(/\d kcal and \d+ g protein each/)).toBeVisible();
+  await openMeal(page, 'Breakfast');
   await expect(breakfast(page).getByText('kcal')).toBeVisible();
   await expect(breakfast(page).getByText(/^(About \d|\d+ min for)/)).toBeVisible();
 
@@ -100,7 +120,10 @@ test('Today → cook → ready food → eat → Undo → week → shop, survivin
   await expect(page.getByText('Portion logged and available food updated.')).toBeVisible();
   await expect(breakfast(page).getByText('Eaten', { exact: true })).toBeVisible();
   await openSettings(page);
-  await page.locator('main').getByRole('button', { name: 'History & goals' }).click();
+  await page
+    .locator('main')
+    .getByRole('button', { name: /^What you ate/ })
+    .click();
   await expect(page.getByRole('button', { name: 'Undo / remove log' })).toHaveCount(1);
   await page.getByRole('button', { name: 'Undo / remove log' }).click();
   await expect(page.getByRole('button', { name: 'Undo / remove log' })).toHaveCount(0);
@@ -111,24 +134,26 @@ test('Today → cook → ready food → eat → Undo → week → shop, survivin
   const week = await confirmWeek(page);
   await page.reload();
   await go(page, 'Week');
-  await expect(page.locator('main .mb-batch-card h2')).toHaveText(week);
+  expect(await calendarMeals(page)).toEqual(week);
 
   // A shopping purchase survives a reload.
   await go(page, 'Shop');
-  const remaining = page.getByText(/^\d+ items? remaining$/);
+  const remaining = page.getByText(/^\d+ to buy$/);
   const before = Number((await remaining.innerText()).split(' ')[0]);
   await page.locator('main').getByRole('checkbox').first().check();
-  await expect(remaining).toHaveText(
-    `${before - 1} ${before - 1 === 1 ? 'item' : 'items'} remaining`,
-  );
+  await expect(remaining).toHaveText(`${before - 1} to buy`);
   await page.reload();
   await go(page, 'Shop');
-  await expect(remaining).toHaveText(
-    `${before - 1} ${before - 1 === 1 ? 'item' : 'items'} remaining`,
-  );
+  await expect(remaining).toHaveText(`${before - 1} to buy`);
+
+  // What was bought goes to the kitchen in one step.
+  await page.getByRole('button', { name: 'Put the 1 bought so far in my kitchen' }).click();
+  await page.getByRole('button', { name: 'See kitchen' }).click();
+  await expect(page.locator('.mb-shelves li')).toHaveCount(1);
 
   // Settings counts the week from the record: confirmed and shopped, not yet cooked.
   await openSettings(page);
+  await page.getByText('How often a plan was confirmed').click();
   const weeks = page.locator('section[aria-labelledby="week-counts-heading"]');
   await expect(weeks.getByText(/plan confirmed · 1 shopping item · 0 cooks/)).toBeVisible();
   await expect(weeks.getByText('1 cook outside a planned week.')).toBeVisible();
@@ -148,12 +173,14 @@ test('a downloaded backup restores the week, ready food and learned cooking time
   await finish.getByLabel(/How long did it take/).fill('40');
   await expect(finish.getByRole('checkbox', { name: /Remember this time/ })).toBeChecked();
   // A meal portion is never implied: the choice starts off and states its arithmetic.
+  await finish.getByText('Portions, notes and batch size').click();
   const portion = finish.getByRole('checkbox', { name: /is one meal/ });
   await expect(portion).not.toBeChecked();
   await expect(finish.getByText(/recipe servings?\)\. Leave this off for pieces/)).toBeVisible();
   await portion.check();
   await finish.getByRole('button', { name: 'Confirm ready food' }).click();
-  await expect(page.getByText(/^40 min for .* · timed when you cooked it$/)).toBeVisible();
+  await openMeal(page, 'Breakfast');
+  await expect(page.getByText(/^40 min for .* · timed when you cooked it$/).first()).toBeVisible();
   const made = await leftCount(page);
   const week = await confirmWeek(page);
 
@@ -186,9 +213,10 @@ test('a downloaded backup restores the week, ready food and learned cooking time
   await go(fresh, 'Today');
   expect(await leftCount(fresh)).toBe(made);
   // The same dish may also be planned for the other meal, so the time can show twice.
+  await openMeal(fresh, 'Breakfast');
   await expect(fresh.getByText(/^40 min for .* · timed when you cooked it$/).first()).toBeVisible();
   await go(fresh, 'Week');
-  await expect(fresh.locator('main .mb-batch-card h2')).toHaveText(week);
+  expect(await calendarMeals(fresh)).toEqual(week);
 
   // A version-one backup (no experience records) still restores.
   const bank = JSON.parse(fs.readFileSync('apps/web/public/data/recipe-bank.json', 'utf8'));
@@ -219,9 +247,9 @@ test('a downloaded backup restores the week, ready food and learned cooking time
   await openSettings(fresh);
   await fresh.getByLabel('Restore backup').setInputFiles(versionOne);
   await fresh.getByRole('dialog').getByRole('button', { name: 'Restore and replace' }).click();
-  await expect(fresh.getByText(/Current book: 1 recipe/)).toBeVisible();
+  await expect(fresh.getByText('1 recipes in your book')).toBeVisible();
   await go(fresh, 'Today');
-  await expect(fresh.getByRole('heading', { name: lunch.name })).toBeVisible();
+  await expect(fresh.locator('main').getByText(lunch.name).first()).toBeVisible();
 
   await freshDevice.close();
   expect(problems).toEqual([]);
@@ -275,26 +303,35 @@ test('kitchen, ratings, time and portions shape what the app offers', async ({ p
   await page.goto('/');
 
   // Cooking for more people today changes the portions of this meal only.
-  const portions = page.getByLabel('Portions for breakfast', { exact: true });
+  await openMeal(page, 'Late lunch');
+  const lunch = page.getByLabel('Portions for late lunch', { exact: true });
+  await expect(lunch).toHaveValue('2');
+  await openMeal(page, 'Breakfast');
   await page.getByRole('button', { name: 'More: Portions for breakfast' }).click();
-  await expect(portions).toHaveValue('3');
-  await expect(page.getByLabel('Portions for late lunch', { exact: true })).toHaveValue('2');
+  await expect(page.getByLabel('Portions for breakfast', { exact: true })).toHaveValue('3');
+  await openMeal(page, 'Late lunch');
+  await expect(lunch).toHaveValue('2');
 
-  // Little time today: suggested meals move to recipes that fit it.
-  await page.getByRole('button', { name: '30 min', exact: true }).click();
-  for (const time of await page.locator('.mb-meal__time').allInnerTexts())
-    expect(Number(/(\d+) min/.exec(time)![1])).toBeLessThanOrEqual(30);
+  // Little time today: another idea for this meal fits it.
+  await page.getByRole('button', { name: 'Change', exact: true }).click();
+  const change = page.getByRole('dialog');
+  await change.getByRole('button', { name: '30 min', exact: true }).click();
+  await change.getByRole('button', { name: 'Pick one for me' }).click();
+  const time = await page.locator('.mb-meal__time').innerText();
+  expect(Number(/(\d+) min/.exec(time)![1])).toBeLessThanOrEqual(30);
 
   // A never-use food takes its recipes out of the book, and removing the rule brings them back.
   await go(page, 'Recipes');
   const count = page.getByText(/^\d+ to cook from/);
   const all = parseInt(await count.innerText(), 10);
   await go(page, 'Kitchen');
+  await page.getByRole('tab', { name: 'Always and never' }).click();
   await page.getByLabel('Add to never use').fill('eggs');
   await page.keyboard.press('Enter');
   await go(page, 'Recipes');
   expect(parseInt(await count.innerText(), 10)).toBeLessThan(all);
   await go(page, 'Kitchen');
+  await page.getByRole('tab', { name: 'Always and never' }).click();
   await page.getByRole('button', { name: 'Remove eggs' }).click();
   await go(page, 'Recipes');
   await expect(count).toHaveText(new RegExp(`^${all} `));
@@ -313,15 +350,14 @@ test('kitchen, ratings, time and portions shape what the app offers', async ({ p
   await detail.getByRole('button', { name: /^Close / }).click();
   await expect(count).toHaveText(new RegExp(`^${all} `));
 
-  // Something at home shows on the shopping list and survives a reload.
+  // One line puts several things on a shelf, and they survive a reload.
   await go(page, 'Kitchen');
-  await page.getByLabel('What is at home?').fill('Rice');
-  await page.getByLabel('Amount', { exact: true }).fill('500');
-  await page.getByLabel('Unit', { exact: true }).fill('g');
-  await page.getByRole('button', { name: 'Add', exact: true }).first().click();
+  await page.getByLabel('Add to the cupboard').fill('500 g rice, 2 tins tomatoes');
+  await page.keyboard.press('Enter');
   await page.reload();
   await go(page, 'Kitchen');
-  await expect(page.getByRole('button', { name: /^Rice\s*500 g$/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^rice\s*500 g$/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^tomatoes\s*2 tins$/ })).toBeVisible();
   expect(problems).toEqual([]);
 });
 
@@ -330,17 +366,17 @@ test('a prep day shows its batches with their recipes beside the day’s meals',
   await page.goto('/');
   await go(page, 'Week');
   const main = page.locator('main');
-  await main.getByRole('button', { name: 'Add', exact: true }).click();
-  await main.getByRole('button', { name: 'Suggest a week' }).click();
-  await main.getByRole('button', { name: 'Confirm my week' }).click();
-  // The calendar holds both meals of all seven days and the prep.
-  await expect(main.locator('.mb-event--meal')).toHaveCount(14);
-  await expect(main.locator('.mb-event--prep')).toHaveCount(1);
-  await main.locator('.mb-event--prep').click();
-  const prep = page.getByRole('dialog');
-  await prep.getByLabel('Starts').fill('12:00');
-  await prep.getByRole('button', { name: 'Save' }).click();
-  await expect(main.locator('.mb-event--prep')).toContainText('12:00');
+  await main.getByRole('button', { name: 'Suggest my week' }).click();
+  await main.getByRole('button', { name: 'Confirm week' }).click();
+  await expect(main.locator('.mb-block--meal')).toHaveCount(14);
+  // An empty hour is prep time: tap it, then drop a cooked meal on it.
+  await setPrepTime(page);
+  const prep = main.locator('.mb-block--prep');
+  await expect(prep).toHaveCount(1);
+  const lunch = main.locator('.mb-block--meal').nth(1);
+  const dish = (await lunch.locator('strong').innerText()).trim();
+  await drag(page, lunch, prep);
+  await expect(prep).toContainText(dish);
 
   await go(page, 'Today');
   const slots = main.locator('.mb-slot');
@@ -360,5 +396,103 @@ test('a prep day shows its batches with their recipes beside the day’s meals',
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
   ).toBeLessThanOrEqual(0);
+  expect(problems).toEqual([]);
+});
+
+/** Drags as the project's own pointer does: a mouse, or a finger held until the block lifts. */
+const drag = async (page: Page, from: Locator, to: Locator) => {
+  const centre = async (target: Locator) => {
+    const box = (await target.boundingBox())!;
+    return { x: box.x + box.width / 2, y: box.y + Math.min(16, box.height / 2) };
+  };
+  const start = await centre(from);
+  const end = await centre(to);
+  const at = (part: number) => ({
+    x: start.x + (end.x - start.x) * part,
+    y: start.y + (end.y - start.y) * part,
+  });
+  if (!(await page.evaluate(() => navigator.maxTouchPoints > 0))) {
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    for (const part of [0.3, 0.7, 1]) await page.mouse.move(at(part).x, at(part).y);
+    return page.mouse.up();
+  }
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', points: object[]) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points as never });
+  await touch('touchStart', [start]);
+  await page.waitForTimeout(350);
+  for (const part of [0.3, 0.7, 1]) await touch('touchMove', [at(part)]);
+  await touch('touchEnd', []);
+};
+
+/** Taps the empty hour under today's first meal and sets the time aside. */
+const setPrepTime = async (page: Page) => {
+  const first = (await page.locator('.mb-block--meal').first().boundingBox())!;
+  await page.mouse.click(first.x + first.width / 2, first.y + first.height + 60);
+  await page.getByRole('dialog').getByRole('button', { name: 'Set aside' }).click();
+};
+
+test('the week is rearranged by dragging, by keyboard and from a recipe, and Undo takes it back', async ({
+  page,
+}) => {
+  const problems = watch(page);
+  await page.goto('/');
+  await go(page, 'Week');
+  await page.getByRole('button', { name: 'Suggest my week' }).click();
+  const planned = await calendarMeals(page);
+  const name = (meal: string) => meal.split(' | ')[1];
+
+  // Dropped on another meal, the two change places.
+  const blocks = page.locator('.mb-block--meal');
+  await drag(page, blocks.nth(0), blocks.nth(2));
+  const swapped = await calendarMeals(page);
+  expect([swapped[0], swapped[2]].map(name)).toEqual([planned[2], planned[0]].map(name));
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect(await calendarMeals(page)).toEqual(planned);
+
+  // The same move without a pointer.
+  await blocks.nth(0).focus();
+  await page.keyboard.press('Shift+ArrowRight');
+  expect(await calendarMeals(page)).toEqual(swapped);
+
+  // An idea can be dragged onto a meal.
+  await page.getByRole('button', { name: 'Ideas' }).click();
+  const idea = page.locator('.mb-ideas li button').first();
+  const ideaName = (await idea.locator('strong').innerText()).trim();
+  await drag(page, idea, blocks.nth(0));
+  await expect(blocks.nth(0)).toContainText(ideaName);
+
+  // Everything that is not the calendar is behind its own tab.
+  await expect(page.getByText('How you plan')).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Settings' }).click();
+  await expect(page.locator('.mb-cal')).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Calendar' }).click();
+
+  // A recipe goes on a day from its own page, a week that does not exist yet included.
+  await go(page, 'Recipes');
+  await page.locator('.mb-recipe-card__open').first().click();
+  const recipe = page.getByRole('dialog');
+  await recipe.getByRole('button', { name: 'Plan it' }).click();
+  await recipe.getByRole('button', { name: 'The week after' }).click();
+  await recipe.getByRole('group', { name: 'Day and meal' }).getByRole('button').first().click();
+  await page.getByRole('button', { name: 'See week' }).click();
+  await expect(blocks).toHaveCount(1);
+  expect(problems).toEqual([]);
+});
+
+test('the shopping list ends in the kitchen', async ({ page }) => {
+  const problems = watch(page);
+  await page.goto('/');
+  await go(page, 'Shop');
+  for (const item of ['Lemons', 'Bread']) {
+    await page.getByLabel('Add something to the list').fill(item);
+    await page.keyboard.press('Enter');
+  }
+  await expect(page.getByText('2 to buy')).toBeVisible();
+  for (const item of ['Lemons', 'Bread']) await page.getByRole('checkbox', { name: item }).check();
+  await expect(page.getByText('All bought', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'See what to cook' }).click();
+  await expect(breakfast(page)).toBeVisible();
   expect(problems).toEqual([]);
 });

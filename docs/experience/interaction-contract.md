@@ -1,11 +1,11 @@
 # Interaction and state contract
 
-This records user-facing behavior, not database/API implementation. Where it differs from the December 26, 2026 rules just below, those rules win.
+This records user-facing behavior, not database/API implementation. Where it differs from the December 2026 rules just below, those rules win.
 
 ## Household rules (D020, D021)
 
 - Today shows each of the household's meals for that weekday by its time, each with its own recipe, portions and action. A choice for one meal never changes another.
-- "Time to cook" on Today moves suggested meals to recipes that fit. Meals from the confirmed week and meals the person chose stay.
+- "Time to cook" when changing a meal shows recipes that fit, and "Pick one for me" takes the next of them. It changes that meal only.
 - Changing portions on the day changes that meal, its batch and its groceries. Other planned meals keep theirs.
 - Prep for today appears at its time with ingredients and method, and does not replace the day's meals. A draft week shows no prep.
 - Moving a meal onto another one makes them trade places. A meal that is kept, cooked or eaten stays where it is.
@@ -14,6 +14,20 @@ This records user-facing behavior, not database/API implementation. Where it dif
 - Food at home is promised to one shopping line at a time and never marks anything bought. A staple is listed apart so it can be checked.
 - Finishing a cook lowers the kitchen list only where amounts can be compared, and names what to check by hand.
 - When several people eat, the dialog asks for the total eaten and for the person's own portion.
+
+## Calendar and flow rules (D024)
+
+- Week opens on the calendar. Its form-like parts are in the Settings tab, and no main page starts with a form.
+- A block lifts after a few pixels with a mouse and after a short hold with a finger, so a swipe still scrolls. Escape or a drop outside puts it back.
+- A meal dropped on another meal swaps with it, on an open meal moves there, and on prep is cooked then. Prep can be moved and resized. Past days, and meals being cooked or eaten, do not move.
+- Every drag has a keyboard route (Shift and the arrow keys) and a sheet that opens on tap.
+- A change made from the calendar, a recipe's Plan it, or the kitchen happens at once and shows Undo. Undo is offered only while nothing else has changed since.
+- "Suggest my week" uses the saved habits. "Fill" suggests only open meals and keeps the rest.
+- A recipe can be put on any coming day. A day without a week starts one that ends before the next saved week.
+- Choosing another meal on Today also changes the confirmed week, and the other way round. Changing portions on the day still touches that meal only.
+- The shopping list belongs to the current week if it is confirmed, else to the confirmed week under way or next, else to the draft.
+- Today opens one meal at a time, starting with the next unfinished one, and shows at most one next step.
+- When everything on the list is bought, Shop offers to put it away in the kitchen, once per purchase.
 
 ## Launch and daily choice
 
@@ -31,7 +45,7 @@ Saving offers the next job in context: Cook today, Add to my week, or Keep in my
 
 ## Building a week
 
-Start with cooking windows and desired meal/portion coverage; reveal advanced roles, nutrition constraints and date placement only when requested. A proposed week consists of a small set of batch cards. Each shows the recipe, intended yield, assigned portions, confirmed timing or timing gap, and shared-ingredient evidence. The schedule is a secondary view.
+The calendar comes first (D024). A suggested week still consists of a small set of batches; the Settings tab lists them with the recipe, intended yield, assigned portions, confirmed timing or timing gap, and shared-ingredient evidence.
 
 Selection honors user preferences/favorites and source data. Explain every recommendation: fits a confirmed window, uses an ingredient already selected, repeats a favorite, or needs timing confirmation. Do not imply diet quality, price savings or safe storage from a tag. Unknown timing cannot qualify as zero minutes under a strict time budget. A window fit needs confirmed elapsed time for the exact amount planned, either entered by the person or kept from a finished cook of that amount; time is never scaled to a different amount, and hands-on time is not inferred from elapsed time.
 
@@ -69,7 +83,7 @@ Changing planned portions after a batch is cooked does not rewrite actual yield.
 
 ## Shared interaction grammar
 
-Same recipe card, same action labels and same order on web and Android. Phone uses a focused full-screen recipe/cooking continuation and thumb-reachable primary action; web uses a wider workspace and supporting rail. Both support labeled standard controls. Tactile selection/peek/progress may enhance the card, but a drag, flip, swipe or long press is never the only way to complete a job.
+Same recipe card, same action labels and same order on web and Android. Phone uses a focused full-screen recipe/cooking continuation and thumb-reachable primary action; web uses a wider workspace. Both support labeled standard controls. Tactile selection/peek/progress may enhance the card, but a drag, flip, swipe or long press is never the only way to complete a job.
 
 Back returns to the initiating context. Cancel keeps safe drafts. Destructive actions get context and confirmation; routine reversible choices use undo. Editing and diagnostics never dominate the default cooking or shopping surface. All proposed state remains private on-device in this personal-first version.
 

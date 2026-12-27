@@ -1,7 +1,7 @@
 import { perServingNutrition } from './nutrition';
 import { validateRecipes } from './validation';
 import { validateExperienceState, validateTimestamp } from './experience-validation';
-import { emptyExperience, mealTimesOn, peopleAtHome, suggestRecipes } from './household';
+import { emptyExperience, mealTimesOn, peopleAtHome, suggestRecipes, weekOn } from './household';
 import type { ExperienceEngine } from './experience-api';
 import type {
   BatchChoice,
@@ -113,7 +113,6 @@ const cloneTimers = (timers: CookingTimer[]): CookingTimer[] =>
 
 const todayId = (date: string, slot: MealType): string => `today:${date}:${slot}`;
 const now = (): string => new Date().toISOString();
-
 
 const newRecipeProfile = (yieldUnit: string): RecipeProfile => ({
   yieldUnit,
@@ -257,8 +256,7 @@ const activePlannedUse = (
   date: string,
   slot: MealType,
 ): { week: BatchWeek; use: BatchUse; choice: BatchChoice } | null => {
-  if (experience.activeWeekId === null) return null;
-  const week = experience.weeks.find((item) => item.id === experience.activeWeekId);
+  const week = weekOn(experience, date);
   if (!week) return null;
   const use = week.uses.find((item) => item.date === date && item.slot === slot && !item.skipped);
   if (!use) return null;
@@ -374,8 +372,7 @@ const todayContext = (state: AppState, date: string, slot: MealType): TodayConte
     };
   // A meal outside a planned batch is cooked for the people eating it.
   const forPeople = (recipeId: string | undefined, portions: number): number =>
-    portions *
-    ((recipeId && experience.recipeProfiles[recipeId]?.sourceUnitsPerPortion) || 1);
+    portions * ((recipeId && experience.recipeProfiles[recipeId]?.sourceUnitsPerPortion) || 1);
   const choice =
     experience.dailyChoices.find((item) => item.date === date && item.slot === slot) ?? null;
   if (choice === null) {
@@ -400,8 +397,7 @@ const todayContext = (state: AppState, date: string, slot: MealType): TodayConte
       reason: recipe === null ? 'No meal selected yet.' : 'A planned meal is available to choose.',
       portions: planned?.use.portions ?? peopleAtHome(state),
       plannedSourceServings:
-        planned?.choice.sourceServings ??
-        (recipe ? forPeople(recipe.id, peopleAtHome(state)) : 0),
+        planned?.choice.sourceServings ?? (recipe ? forPeople(recipe.id, peopleAtHome(state)) : 0),
     };
   }
   const batch =

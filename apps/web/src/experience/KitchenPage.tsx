@@ -5,6 +5,7 @@ import { blockedBy, kitchenFit, usableRecipes } from '@domain/household';
 import type { MealbookUIProps } from '../mealbook-contract';
 import { displayNumber, makeId, shortDate } from '../components/shared';
 import { AppDialog, LabelledButton, RecipeCard } from './controls';
+import { kitchenLines } from './presentation';
 
 type Dispatch = MealbookUIProps['dispatch'];
 const places: Array<[KitchenPlace, string]> = [
@@ -25,71 +26,56 @@ const newDraft = (place: KitchenPlace): Draft => ({
 const save = (dispatch: Dispatch, items: Draft[], done?: string) =>
   dispatch({ type: 'RUN', command: { type: 'kitchen.save', items }, done });
 
-function QuickAdd({ items, dispatch }: { items: KitchenItem[]; dispatch: Dispatch }) {
-  const [draft, setDraft] = useState(() => newDraft('fridge'));
-  const [amount, setAmount] = useState('');
+/** One line per shelf: "6 eggs, 500 g mince" becomes two things in the fridge. */
+function ShelfAdd({
+  place,
+  label,
+  items,
+  dispatch,
+}: {
+  place: KitchenPlace;
+  label: string;
+  items: KitchenItem[];
+  dispatch: Dispatch;
+}) {
+  const [text, setText] = useState('');
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    const name = draft.name.trim();
-    if (!name) return;
-    const known = items.find(
-      (item) =>
-        item.name.toLocaleLowerCase() === name.toLocaleLowerCase() && item.place === draft.place,
-    );
-    const quantity = amount.trim() ? Number(amount.replace(',', '.')) : null;
-    if (save(dispatch, [{ ...draft, name, quantity, id: known?.id ?? draft.id }])) {
-      setDraft({ ...newDraft(draft.place) });
-      setAmount('');
-    }
+    const lines = kitchenLines(text);
+    if (!lines.length) return;
+    const drafts = lines.map((line): Draft => {
+      const known = items.find(
+        (item) =>
+          item.place === place && item.name.toLocaleLowerCase() === line.name.toLocaleLowerCase(),
+      );
+      return { ...newDraft(place), ...line, id: known?.id ?? makeId('kitchen') };
+    });
+    if (
+      dispatch({
+        type: 'DO',
+        commands: [{ type: 'kitchen.save', items: drafts }],
+        done: `${lines.map((line) => line.name).join(', ')} added.`,
+      })
+    )
+      setText('');
   };
   return (
-    <form className="mb-quick-add" onSubmit={submit}>
-      <label className="mb-field">
-        <span>What is at home?</span>
-        <input
-          value={draft.name}
-          onChange={(event) => setDraft({ ...draft, name: event.target.value })}
-          placeholder="Such as eggs"
-          autoComplete="off"
-          required
-        />
-      </label>
-      <label className="mb-field">
-        <span>Amount</span>
-        <input
-          inputMode="decimal"
-          pattern="[0-9]+([.,][0-9]+)?"
-          title="A number, such as 6 or 1.5"
-          value={amount}
-          onChange={(event) => setAmount(event.target.value)}
-          placeholder="Some"
-        />
-      </label>
-      <label className="mb-field">
-        <span>Unit</span>
-        <input
-          value={draft.unit ?? ''}
-          onChange={(event) => setDraft({ ...draft, unit: event.target.value || null })}
-          placeholder="g, tin…"
-          maxLength={30}
-        />
-      </label>
-      <label className="mb-field">
-        <span>Where</span>
-        <select
-          value={draft.place}
-          onChange={(event) => setDraft({ ...draft, place: event.target.value as KitchenPlace })}
-        >
-          {places.map(([value, label]) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-        </select>
-      </label>
-      <LabelledButton type="submit">
-        <Plus size={18} aria-hidden="true" /> Add
-      </LabelledButton>
+    <form className="mb-add-item" onSubmit={submit}>
+      <input
+        aria-label={`Add to the ${label.toLowerCase()}`}
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+        placeholder={place === 'fridge' ? '6 eggs, 500 g mince' : 'Add something'}
+        autoComplete="off"
+      />
+      <button
+        type="submit"
+        className="mb-icon-button"
+        aria-label={`Add to ${label.toLowerCase()}`}
+        disabled={!text.trim()}
+      >
+        <Plus size={20} aria-hidden="true" />
+      </button>
     </form>
   );
 }
@@ -184,8 +170,8 @@ function ItemDialog({
             onClick={() => {
               if (
                 dispatch({
-                  type: 'RUN',
-                  command: { type: 'kitchen.remove', itemIds: [item.id] },
+                  type: 'DO',
+                  commands: [{ type: 'kitchen.remove', itemIds: [item.id] }],
                   done: `${item.name} removed.`,
                 })
               )
@@ -303,105 +289,126 @@ export function KitchenPage({ model, dispatch }: Pick<MealbookUIProps, 'model' |
   );
   const blockedCount = (rule: IngredientRule) =>
     state.recipes.filter((recipe) => blockedBy(state, recipe).includes(rule.name)).length;
+  const [tab, setTab] = useState<'home' | 'rules'>('home');
   return (
     <section className="mb-page mb-kitchen" aria-labelledby="kitchen-heading">
       <header className="mb-page-header">
-        <div>
-          <h1 id="kitchen-heading">Kitchen</h1>
-          <p>What you have at home, and what you always or never want.</p>
+        <h1 id="kitchen-heading">Kitchen</h1>
+        <div className="mb-tabs" role="tablist" aria-label="Kitchen">
+          {(
+            [
+              ['home', 'At home'],
+              ['rules', 'Always and never'],
+            ] as const
+          ).map(([name, label]) => (
+            <button
+              key={name}
+              type="button"
+              role="tab"
+              id={`kitchen-tab-${name}`}
+              aria-selected={tab === name}
+              aria-controls="kitchen-panel"
+              onClick={() => setTab(name)}
+            >
+              {label}
+            </button>
+          ))}
         </div>
       </header>
-      <div className="mb-kitchen__grid">
-        <div>
-          <QuickAdd items={kitchen} dispatch={dispatch} />
-          <div className="mb-shelves">
-            {places.map(([place, label]) => {
-              const shelf = kitchen
-                .filter((entry) => entry.place === place)
-                .sort(
-                  (a, b) =>
-                    Number(a.quantity === 0) - Number(b.quantity === 0) ||
-                    (a.useBy ?? '9999').localeCompare(b.useBy ?? '9999') ||
-                    a.name.localeCompare(b.name),
+      <div id="kitchen-panel" role="tabpanel" aria-labelledby={`kitchen-tab-${tab}`}>
+        {tab === 'home' ? (
+          <>
+            <div className="mb-shelves">
+              {places.map(([place, label]) => {
+                const shelf = kitchen
+                  .filter((entry) => entry.place === place)
+                  .sort(
+                    (a, b) =>
+                      Number(a.quantity === 0) - Number(b.quantity === 0) ||
+                      (a.useBy ?? '9999').localeCompare(b.useBy ?? '9999') ||
+                      a.name.localeCompare(b.name),
+                  );
+                return (
+                  <section key={place} aria-labelledby={`shelf-${place}`}>
+                    <h2 id={`shelf-${place}`}>{label}</h2>
+                    <ShelfAdd place={place} label={label} items={kitchen} dispatch={dispatch} />
+                    {shelf.length ? (
+                      <ul>
+                        {shelf.map((entry) => (
+                          <li key={entry.id} className={entry.quantity === 0 ? 'is-used' : ''}>
+                            <button type="button" onClick={() => setEditing(entry.id)}>
+                              <span>
+                                {entry.name}
+                                {entry.useBy && entry.quantity !== 0 && (
+                                  <small className={entry.useBy < model.date ? 'is-late' : ''}>
+                                    {entry.useBy < model.date ? 'Use-by was' : 'Use by'}{' '}
+                                    {shortDate(entry.useBy)}
+                                  </small>
+                                )}
+                              </span>
+                              <b>
+                                {entry.quantity === 0
+                                  ? 'Used up'
+                                  : entry.quantity === null
+                                    ? 'Some'
+                                    : `${displayNumber(entry.quantity)} ${entry.unit ?? ''}`.trim()}
+                              </b>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="mb-quiet">Nothing listed.</p>
+                    )}
+                  </section>
                 );
-              return (
-                <section key={place} aria-labelledby={`shelf-${place}`}>
-                  <h2 id={`shelf-${place}`}>{label}</h2>
-                  {shelf.length ? (
-                    <ul>
-                      {shelf.map((entry) => (
-                        <li key={entry.id} className={entry.quantity === 0 ? 'is-used' : ''}>
-                          <button type="button" onClick={() => setEditing(entry.id)}>
-                            <span>
-                              {entry.name}
-                              {entry.useBy && entry.quantity !== 0 && (
-                                <small className={entry.useBy < model.date ? 'is-late' : ''}>
-                                  {entry.useBy < model.date ? 'Use-by was' : 'Use by'}{' '}
-                                  {shortDate(entry.useBy)}
-                                </small>
-                              )}
-                            </span>
-                            <b>
-                              {entry.quantity === 0
-                                ? 'Used up'
-                                : entry.quantity === null
-                                  ? 'Some'
-                                  : `${displayNumber(entry.quantity)} ${entry.unit ?? ''}`.trim()}
-                            </b>
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p className="mb-quiet">Nothing listed.</p>
-                  )}
-                </section>
-              );
-            })}
+              })}
+            </div>
+            {cookable.length > 0 && (
+              <section aria-labelledby="cookable-heading">
+                <h2 id="cookable-heading">Cook with what you have</h2>
+                <div className="mb-book-grid">
+                  {cookable.map(({ recipe, missing }) => (
+                    <RecipeCard
+                      key={recipe.id}
+                      recipe={recipe}
+                      note={
+                        missing.length
+                          ? `Still needs ${missing.slice(0, 3).join(', ').toLowerCase()}${missing.length > 3 ? ` and ${missing.length - 3} more` : ''}`
+                          : 'You have it all'
+                      }
+                      onOpen={() => dispatch({ type: 'OPEN_RECIPE', recipeId: recipe.id })}
+                    />
+                  ))}
+                </div>
+              </section>
+            )}
+          </>
+        ) : (
+          <div className="mb-rule-lists">
+            <RuleList
+              rule="staple"
+              title="Always at home"
+              help="The shopping list sets these apart, so you only check them."
+              placeholder="Such as olive oil"
+              rules={ingredientRules.filter((entry) => entry.rule === 'staple')}
+              dispatch={dispatch}
+            />
+            <RuleList
+              rule="never"
+              title="Never use"
+              help="Recipes that name these are never planned or suggested. It reads ingredient names only, so it cannot check for allergies."
+              placeholder="Such as mushrooms"
+              rules={ingredientRules.filter((entry) => entry.rule === 'never')}
+              detail={(rule) => {
+                const count = blockedCount(rule);
+                return `${count} recipe${count === 1 ? '' : 's'} left out`;
+              }}
+              dispatch={dispatch}
+            />
           </div>
-        </div>
-        <aside>
-          <RuleList
-            rule="staple"
-            title="Always at home"
-            help="The shopping list sets these apart, so you only check them."
-            placeholder="Such as olive oil"
-            rules={ingredientRules.filter((entry) => entry.rule === 'staple')}
-            dispatch={dispatch}
-          />
-          <RuleList
-            rule="never"
-            title="Never use"
-            help="Recipes that name these are never planned or suggested. It reads ingredient names only, so it cannot check for allergies."
-            placeholder="Such as mushrooms"
-            rules={ingredientRules.filter((entry) => entry.rule === 'never')}
-            detail={(rule) => {
-              const count = blockedCount(rule);
-              return `${count} recipe${count === 1 ? '' : 's'} left out`;
-            }}
-            dispatch={dispatch}
-          />
-        </aside>
+        )}
       </div>
-      {cookable.length > 0 && (
-        <section aria-labelledby="cookable-heading">
-          <h2 id="cookable-heading">Closest to what you have</h2>
-          <div className="mb-book-grid">
-            {cookable.map(({ recipe, missing }) => (
-              <RecipeCard
-                key={recipe.id}
-                recipe={recipe}
-                note={
-                  missing.length
-                    ? `Still needs ${missing.slice(0, 3).join(', ').toLowerCase()}${missing.length > 3 ? ` and ${missing.length - 3} more` : ''}`
-                    : 'You have it all'
-                }
-                onOpen={() => dispatch({ type: 'OPEN_RECIPE', recipeId: recipe.id })}
-              />
-            ))}
-          </div>
-        </section>
-      )}
       {item && (
         <ItemDialog
           key={item.id}

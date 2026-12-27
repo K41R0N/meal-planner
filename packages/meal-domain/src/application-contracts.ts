@@ -1,11 +1,4 @@
-import type {
-  AppState,
-  ConsumptionEntry,
-  MealType,
-  Nutrition,
-  Recipe,
-  TimeFilter,
-} from './types';
+import type { AppState, ConsumptionEntry, MealType, Nutrition, Recipe, TimeFilter } from './types';
 import type {
   BatchPlanRequest,
   CookingSession,
@@ -117,6 +110,15 @@ export type ApplicationCommand =
       portions: number;
     }
   | { type: 'week.propose'; weekId: string; request: BatchPlanRequest }
+  /** An empty draft week to fill by hand; it becomes the current week. */
+  | { type: 'week.start'; weekId: string; weekStart: string; days?: number }
+  /** Suggests recipes for the meals that are still open and leaves the rest alone. */
+  | { type: 'week.fill' }
+  /** Puts a recipe on one planned meal, replacing what was there. */
+  | { type: 'week.placeRecipe'; recipeId: string; date: string; slot: MealType }
+  /** Takes a meal off the plan and out of its batch and the shopping list. */
+  | { type: 'week.clearMeal'; useId: string }
+  | { type: 'week.setMealPortions'; useId: string; portions: number }
   | { type: 'week.select'; weekId: string }
   | { type: 'week.confirm' }
   | { type: 'week.reroll' }

@@ -226,36 +226,21 @@ function FinishCookDialog({
               />
             </label>
           </div>
-          <label className="mb-check-row">
-            <input
-              type="checkbox"
-              checked={rememberPortion && madeValid}
-              disabled={!madeValid}
-              onChange={(event) => setRememberPortion(event.target.checked)}
-            />
-            <span>
-              <b>One {unitName} is one meal</b>
-              <small>
-                {madeValid
-                  ? `Future weeks count it that way (one ${unitName} = ${displayNumber(preparedAmount / made, 2)} recipe ${preparedAmount === made ? 'serving' : 'servings'}). `
-                  : ''}
-                Leave this off for pieces, slices or anything that is not a whole meal.
-              </small>
-            </span>
-          </label>
-          <label className="mb-field">
-            <span>Where is it now?</span>
-            <select
-              value={storage}
-              onChange={(event) => setStorage(event.target.value as FoodStorage)}
-            >
+          <fieldset className="mb-fieldset">
+            <legend>Where is it now?</legend>
+            <div className="mb-choice-row">
               {storageChoices.map(([value, label]) => (
-                <option key={value} value={value}>
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={storage === value}
+                  onClick={() => setStorage(value)}
+                >
                   {label}
-                </option>
+                </button>
               ))}
-            </select>
-          </label>
+            </div>
+          </fieldset>
           <label className="mb-field">
             <span>
               How long did it take? <small>Minutes, start to finish</small>
@@ -284,7 +269,24 @@ function FinishCookDialog({
             </span>
           </label>
           <details className="mb-detail">
-            <summary>Add notes or correct the batch size</summary>
+            <summary>Portions, notes and batch size</summary>
+            <label className="mb-check-row">
+              <input
+                type="checkbox"
+                checked={rememberPortion && madeValid}
+                disabled={!madeValid}
+                onChange={(event) => setRememberPortion(event.target.checked)}
+              />
+              <span>
+                <b>One {unitName} is one meal</b>
+                <small>
+                  {madeValid
+                    ? `Future weeks count it that way (one ${unitName} = ${displayNumber(preparedAmount / made, 2)} recipe ${preparedAmount === made ? 'serving' : 'servings'}). `
+                    : ''}
+                  Leave this off for pieces, slices or anything that is not a whole meal.
+                </small>
+              </span>
+            </label>
             <label className="mb-field">
               <span>Storage note</span>
               <textarea

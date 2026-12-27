@@ -182,7 +182,7 @@
   padding: 0.7rem 0.8rem;
   border-radius: 10px;
   color: var(--mb-danger);
-  background: #fdeae6;
+  background: var(--mb-danger-soft);
   font-size: 0.87rem;
   font-weight: 650;
 }
@@ -327,7 +327,7 @@
   background: transparent;
 }
 .recipe-import-page .icon-button:hover {
-  background: #fdeae6;
+  background: var(--mb-danger-soft);
 }
 .recipe-import-page .import-review__footer {
   justify-content: flex-end;

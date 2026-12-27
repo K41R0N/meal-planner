@@ -1,10 +1,10 @@
 import { emptyNutrition, mealTypes, type AppState, type MealType, type Recipe } from './types';
 import type { BatchWeek, SwapPreview, SwapRequest } from './experience-types';
 import { experienceEngine as food } from './experience';
-import { batchPlanning as planning, withPlanningDate } from './batch-planner';
+import { batchPlanning as planning, habitRequest, withPlanningDate } from './batch-planner';
 import { fingerprint } from './fingerprint';
 import { purchasePlanning as purchases, unitInfo } from './purchase-list';
-import { kitchenMatches } from './household';
+import { kitchenMatches, shoppingWeek, weekOn } from './household';
 import { createConsumption } from './nutrition';
 import { validateRecipes, validateState } from './validation';
 import {
@@ -105,6 +105,39 @@ const followMoves = (state: AppState, before: BatchWeek, after: BatchWeek): AppS
   };
 };
 
+/**
+ * After the plan for one of today's meals changed, Today picks it up again. Only a meal that is
+ * eaten or on the stove stays; ready food is let go of, not thrown away.
+ */
+const freeToday = (state: AppState, date: string, slots: MealType[]): AppState => {
+  const experience = state.experience!;
+  const freed = new Set(
+    experience.dailyChoices
+      .filter(
+        (daily) =>
+          daily.date === date &&
+          slots.includes(daily.slot) &&
+          daily.logId === null &&
+          !experience.sessions.some(
+            (session) => session.id === daily.sessionId && session.finishedAt === null,
+          ),
+      )
+      .map((daily) => daily.id),
+  );
+  if (freed.size === 0) return state;
+  const detach = <T extends { choiceId: string | null }>(item: T): T =>
+    item.choiceId !== null && freed.has(item.choiceId) ? { ...item, choiceId: null } : item;
+  return {
+    ...state,
+    experience: {
+      ...experience,
+      dailyChoices: experience.dailyChoices.filter((daily) => !freed.has(daily.id)),
+      sessions: experience.sessions.map(detach),
+      batches: experience.batches.map(detach),
+    },
+  };
+};
+
 const ingredientSignature = (recipe: Recipe): string =>
   JSON.stringify(
     recipe.ingredients.map((item) => [
@@ -115,10 +148,10 @@ const ingredientSignature = (recipe: Recipe): string =>
   );
 
 /** Remembers the amount a grocery line showed before a change, so the list can flag it. */
-function preserveGroceryChanges(previous: AppState, next: AppState): AppState {
+function preserveGroceryChanges(previous: AppState, next: AppState, date: string): AppState {
   if (!previous.experience || !next.experience) return next;
-  const before = purchases.buildList(previous, activeWeek(previous));
-  const after = purchases.buildList(next, activeWeek(next));
+  const before = purchases.buildList(previous, shoppingWeek(previous, date));
+  const after = purchases.buildList(next, shoppingWeek(next, date));
   if (before.scopeId !== after.scopeId) return next;
   const previousItems = new Map(before.items.map((item) => [item.key, item]));
   const changes = { ...next.experience.groceryChanges };
@@ -178,20 +211,52 @@ const withExperience = (
   patch: Partial<NonNullable<AppState['experience']>>,
 ): AppState => ({ ...state, experience: { ...state.experience!, ...patch } });
 
+/**
+ * Today and the calendar are one plan: a recipe picked for one of today's meals goes on the
+ * confirmed week as well, so the shopping list and the portions follow it.
+ */
+const planToday = (state: AppState, date: string, slot: MealType, recipeId: string): AppState => {
+  const week = weekOn(state.experience!, date);
+  if (!week?.confirmed || !week.slots.includes(slot)) return state;
+  let planned: BatchWeek;
+  try {
+    planned = planning.placeRecipe(state, week, recipeId, date, slot);
+  } catch {
+    // The planned meal is kept, cooking or eaten. The choice then holds for today only.
+    return state;
+  }
+  const use = planned.uses.find((item) => item.date === date && item.slot === slot)!;
+  const batchId = planned.choices.find((choice) => choice.id === use.choiceId)?.readyBatchId;
+  const next = withExperience(putWeek(state, planned), {
+    activeWeekId: state.experience!.activeWeekId,
+  });
+  return food.chooseToday(next, date, slot, recipeId, {
+    useId: use.id,
+    ...(batchId ? { batchId } : {}),
+  });
+};
+
 const handlers: { [T in CommandType]: Handler<T> } = {
   'today.setSlot': (state, command) =>
     changed({ ...state, experience: { ...state.experience!, preferredSlot: command.slot } }),
 
-  'today.choose': (state, command, date) =>
-    changed(
-      food.chooseToday(state, date, slotOf(state, command.slot), command.recipeId, {
-        batchId: command.batchId,
-        useId: command.useId,
-      }),
-    ),
+  'today.choose': (state, command, date) => {
+    const slot = slotOf(state, command.slot);
+    const chosen = food.chooseToday(state, date, slot, command.recipeId, {
+      batchId: command.batchId,
+      useId: command.useId,
+    });
+    return changed(
+      command.batchId || command.useId ? chosen : planToday(chosen, date, slot, command.recipeId),
+    );
+  },
 
-  'today.next': (state, command, date) =>
-    changed(food.nextMeal(state, date, slotOf(state, command.slot), command.time)),
+  'today.next': (state, command, date) => {
+    const slot = slotOf(state, command.slot);
+    const next = food.nextMeal(state, date, slot, command.time);
+    const recipeId = food.today(next, date, slot).choice?.recipeId;
+    return changed(recipeId ? planToday(next, date, slot, recipeId) : next);
+  },
 
   'today.setPortions': (state, command, date) => {
     const slot = slotOf(state, command.slot);
@@ -214,6 +279,9 @@ const handlers: { [T in CommandType]: Handler<T> } = {
 
   'household.set': (state, command) => {
     const household = validateHousehold(command.household, 'Household');
+    // Changing meal times alone keeps the planning habits.
+    household.planning ??= state.experience!.household.planning;
+    if (!household.planning) delete household.planning;
     const slots = household.mealTimes.map((item) => item.slot);
     const current = state.experience!.preferredSlot;
     return changed(
@@ -632,6 +700,48 @@ const handlers: { [T in CommandType]: Handler<T> } = {
     };
   },
 
+  'week.start': (state, command) => {
+    const { weeks } = state.experience!;
+    if (weeks.some((week) => week.id === command.weekId || week.weekStart === command.weekStart))
+      throw new ApplicationError('ALREADY_EXISTS', 'There is already a week that starts then.');
+    return changed(
+      putWeek(state, planning.startWeek(state, command.weekStart, command.weekId, command.days)),
+    );
+  },
+
+  'week.fill': (state, _command, date) => {
+    const week = requireWeek(state);
+    const next = putWeek(state, planning.fillWeek(state, week));
+    return changed(week.confirmed ? reconcileToday(next, date, 'confirm') : next);
+  },
+
+  'week.placeRecipe': (state, command, date) => {
+    const week = planning.placeRecipe(
+      state,
+      requireWeek(state),
+      command.recipeId,
+      command.date,
+      command.slot,
+    );
+    const next = putWeek(state, week);
+    return changed(command.date === date ? freeToday(next, date, [command.slot]) : next);
+  },
+
+  'week.clearMeal': (state, command, date) => {
+    const week = requireWeek(state);
+    const use = week.uses.find((item) => item.id === command.useId);
+    const next = putWeek(state, planning.clearUse(state, week, command.useId));
+    return changed(use?.date === date ? freeToday(next, date, [use.slot]) : next);
+  },
+
+  'week.setMealPortions': (state, command) =>
+    changed(
+      putWeek(
+        state,
+        planning.changeUsePortions(state, requireWeek(state), command.useId, command.portions),
+      ),
+    ),
+
   'week.select': (state, command) => {
     if (!state.experience!.weeks.some((week) => week.id === command.weekId))
       throw new ApplicationError('NOT_FOUND', 'That week is not available.');
@@ -648,12 +758,8 @@ const handlers: { [T in CommandType]: Handler<T> } = {
 
   'week.reroll': (state) => {
     const week = requireWeek(state);
-    const request = state.experience!.lastPlanRequest;
-    if (!request)
-      throw new ApplicationError(
-        'INVALID_INPUT',
-        'Choose cooking windows and portion preferences before generating fresh ideas for this imported week.',
-      );
+    const request =
+      state.experience!.lastPlanRequest ?? habitRequest(state, week.weekStart, () => 'unused');
     return changed(putWeek(state, planning.rerollWeek(state, week, request)));
   },
 
@@ -683,7 +789,15 @@ const handlers: { [T in CommandType]: Handler<T> } = {
       date: command.date,
       slot: command.slot,
     });
-    const next = followMoves(putWeek(state, moved), week, moved);
+    // Both ends of the move: the meal itself and the one it traded places with.
+    const touched = [week, moved].flatMap((item) =>
+      item.uses.filter((use) => use.id === command.useId && use.date === date),
+    );
+    const next = freeToday(
+      followMoves(putWeek(state, moved), week, moved),
+      date,
+      touched.map((use) => use.slot),
+    );
     return changed(moved.confirmed ? reconcileToday(next, date, 'confirm') : next);
   },
 
@@ -741,9 +855,9 @@ const handlers: { [T in CommandType]: Handler<T> } = {
     return changed(reconcileToday(putWeek(state, next), date, 'swap'));
   },
 
-  'shop.addRecipe': (state, command) => {
+  'shop.addRecipe': (state, command, date) => {
     const recipe = state.recipes.find((item) => item.id === command.recipeId);
-    const week = activeWeek(state);
+    const week = shoppingWeek(state, date);
     const alreadyInWeek = Boolean(
       week?.choices.some((choice) => {
         if (
@@ -788,9 +902,9 @@ const handlers: { [T in CommandType]: Handler<T> } = {
       },
     }),
 
-  'shop.cover': (state, command) => {
+  'shop.cover': (state, command, date) => {
     const item = purchases
-      .buildList(state, activeWeek(state))
+      .buildList(state, shoppingWeek(state, date))
       .items.find((line) => line.key === command.itemKey);
     if (!item)
       throw new ApplicationError(
@@ -953,7 +1067,7 @@ export function executeCommand<C extends ApplicationCommand>(
         : food.ensureState(snapshot.state);
       const result = handler(previous, command as unknown as CommandOf<C['type']>, context.date);
       let normalized = food.ensureState(result.state);
-      normalized = preserveGroceryChanges(previous, normalized);
+      normalized = preserveGroceryChanges(previous, normalized, envelope.context.date);
       normalized = food.ensureDay(normalized, context.date);
       return [result, normalized] as const;
     });

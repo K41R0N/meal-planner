@@ -16,6 +16,7 @@ import {
   stepIngredients,
   stepTimers,
   weekName,
+  kitchenLines,
 } from '../apps/web/src/experience/presentation';
 
 const bank: { recipes: Recipe[] } = JSON.parse(
@@ -218,4 +219,21 @@ test('the seed names the seasoning, not a group of people', () => {
   const text = JSON.stringify(bank);
   assert.equal(/African American/i.test(text), false);
   assert.equal(text.includes('Salt and black pepper'), true);
+});
+
+test('one line of kitchen shorthand becomes separate things at home', () => {
+  assert.deepEqual(kitchenLines('6 eggs, 500 g beef mince; milk\n1,5 l stock'), [
+    { name: 'eggs', quantity: 6, unit: null },
+    { name: 'beef mince', quantity: 500, unit: 'g' },
+    { name: 'milk', quantity: null, unit: null },
+    { name: 'stock', quantity: 1.5, unit: 'l' },
+  ]);
+  assert.deepEqual(kitchenLines('2 tins of chopped tomatoes, 3 lemons'), [
+    { name: 'chopped tomatoes', quantity: 2, unit: 'tins' },
+    // A unit is a whole word: "lemons" is not litres.
+    { name: 'lemons', quantity: 3, unit: null },
+  ]);
+  // An amount it cannot read stays as written.
+  assert.deepEqual(kitchenLines('1/2 onion'), [{ name: '1/2 onion', quantity: null, unit: null }]);
+  assert.deepEqual(kitchenLines(' , '), []);
 });

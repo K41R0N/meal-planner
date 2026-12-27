@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { dayPlan, validateRecipes, validateState, weekCalendar } from '@domain/index';
+import { dayPlan, shoppingWeek, validateRecipes, validateState, weekCalendar } from '@domain/index';
 import { defaultFilters, type AppState } from '@domain/types';
 import { experienceEngine as food } from '@domain/experience';
 import { purchasePlanning as purchases } from '@domain/purchase-list';
@@ -65,6 +65,10 @@ export function useMealbook() {
   const [notice, setNotice] = useState('');
   const [noticeIsError, setNoticeIsError] = useState(false);
   const [undoLogId, setUndoLogId] = useState<string | null>(null);
+  const [noticeNext, setNoticeNext] = useState<MealbookModel['noticeNext']>(null);
+  const [canUndo, setCanUndo] = useState(false);
+  /** The book before and after the last gesture. Undo applies only while `after` is still current. */
+  const lastGesture = useRef<{ before: AppState; after: AppState } | null>(null);
   const [shared] = useState(sharedSource);
   const [page, setPage] = useState<MealbookPage>(() => (shared.url ? 'import' : pageFromHash()));
   const [date, setDate] = useState(localDate);
@@ -84,9 +88,16 @@ export function useMealbook() {
   const restoring = useRef(false);
 
   /** One message at a time. Undo is offered only by the message about that log. */
-  const announce = (message: string, isError = false, undo: string | null = null) => {
+  const announce = (
+    message: string,
+    isError = false,
+    undo: string | null = null,
+    next: MealbookModel['noticeNext'] = null,
+  ) => {
     setNoticeIsError(isError);
     setUndoLogId(undo);
+    setNoticeNext(next);
+    setCanUndo(false);
     setNotice(message);
   };
   const navigate = (next: MealbookPage) => {
@@ -109,7 +120,11 @@ export function useMealbook() {
       { operationId: makeId('op'), command, context: { date } },
     );
     record.current = { ledger: snapshot.ledger, revision: snapshot.revision };
-    const next = snapshot.state;
+    keep(snapshot.state);
+    return outcome;
+  };
+  /** Makes this the book, on screen and on the device. */
+  const keep = (next: AppState) => {
     current.current = next;
     saveGeneration.current += 1;
     if (saveTimer.current !== null) window.clearTimeout(saveTimer.current);
@@ -121,7 +136,6 @@ export function useMealbook() {
         ),
       );
     setState(next);
-    return outcome;
   };
 
   useEffect(() => {
@@ -233,9 +247,10 @@ export function useMealbook() {
 
   useEffect(() => {
     if (!notice) return;
-    const timer = window.setTimeout(() => setNotice(''), undoLogId || noticeIsError ? 12000 : 6500);
+    const lasting = undoLogId || canUndo || noticeNext || noticeIsError;
+    const timer = window.setTimeout(() => setNotice(''), lasting ? 12000 : 6500);
     return () => window.clearTimeout(timer);
-  }, [notice, noticeIsError, undoLogId]);
+  }, [notice, noticeIsError, undoLogId, canUndo, noticeNext]);
 
   const dispatch = (action: MealbookAction): boolean => {
     try {
@@ -266,6 +281,29 @@ export function useMealbook() {
           run(action.command);
           if (action.done) announce(action.done);
           return true;
+        case 'DO': {
+          try {
+            for (const command of action.commands) run(command);
+          } catch (error) {
+            // Half a gesture is not a change anyone asked for.
+            if (current.current !== value) keep(value);
+            throw error;
+          }
+          lastGesture.current = { before: value, after: current.current! };
+          announce(action.done, false, null, action.next ?? null);
+          setCanUndo(true);
+          return true;
+        }
+        case 'UNDO': {
+          const last = lastGesture.current;
+          lastGesture.current = null;
+          if (!last || last.after !== current.current)
+            throw new Error('Something else changed since, so this can no longer be undone.');
+          keep(last.before);
+          record.current = { ...record.current, revision: record.current.revision + 1 };
+          announce('Undone.');
+          return true;
+        }
         case 'CHOOSE_TODAY':
           run({
             type: 'today.choose',
@@ -371,9 +409,7 @@ export function useMealbook() {
           const use = useWeek?.uses.find((item) => item.id === action.useId);
           const plannedChoice = useWeek?.choices.find((item) => item.id === use?.choiceId);
           const compatibleUseId =
-            plannedChoice?.readyBatchId === batch.id &&
-            use?.date === date &&
-            use.slot === slot
+            plannedChoice?.readyBatchId === batch.id && use?.date === date && use.slot === slot
               ? action.useId
               : undefined;
           if (
@@ -460,33 +496,8 @@ export function useMealbook() {
           run({ type: 'recipe.add', recipe: action.recipe });
           announce('Recipe added to your book.');
           return true;
-        case 'ADD_TO_WEEK':
-          run({
-            type: 'week.addRecipe',
-            newWeekId: makeId('week'),
-            recipeId: action.recipeId,
-            sourceServings: action.sourceServings,
-            portions: action.portions,
-          });
-          setSelectedRecipeId(null);
-          navigate('week');
-          announce('Added to your week.');
-          return true;
-        case 'MAKE_WEEK':
-          run({ type: 'week.propose', weekId: makeId('week'), request: action.request });
-          navigate('week');
-          announce('Here is a proposal. Swap anything you do not fancy, then confirm.');
-          return true;
         case 'SELECT_WEEK':
           run({ type: 'week.select', weekId: action.weekId });
-          return true;
-        case 'CONFIRM_WEEK':
-          run({ type: 'week.confirm' });
-          announce('Week confirmed. Your shopping list is ready.');
-          return true;
-        case 'REROLL_WEEK':
-          run({ type: 'week.reroll' });
-          announce('New suggestions are in. Kept recipes and ready food did not change.');
           return true;
         case 'LOCK_CHOICE':
           run({ type: 'week.lockChoice', choiceId: action.choiceId, locked: action.locked });
@@ -496,21 +507,6 @@ export function useMealbook() {
             type: 'week.changePortions',
             choiceId: action.choiceId,
             portions: action.portions,
-          });
-          return true;
-        case 'MOVE_USE':
-          run({ type: 'week.moveUse', useId: action.useId, date: action.date, slot: action.slot });
-          return true;
-        case 'SKIP_USE':
-          run({ type: 'week.skipUse', useId: action.useId, skipped: action.skipped });
-          return true;
-        case 'MOVE_WINDOW':
-          run({
-            type: 'week.moveWindow',
-            windowId: action.windowId,
-            date: action.date,
-            startTime: action.startTime,
-            availableMinutes: action.availableMinutes,
           });
           return true;
         case 'PREVIEW_SWAP': {
@@ -723,8 +719,11 @@ export function useMealbook() {
   const model = useMemo<MealbookModel | null>(() => {
     if (!state?.experience) return null;
     const week = activeWeek(state);
-    const shopping: PurchaseList = purchases.buildList(state, week);
-    const legacyManual = week?.legacyPlanId ? (state.manualShopping[week.legacyPlanId] ?? []) : [];
+    const listWeek = shoppingWeek(state, date);
+    const shopping: PurchaseList = purchases.buildList(state, listWeek);
+    const legacyManual = listWeek?.legacyPlanId
+      ? (state.manualShopping[listWeek.legacyPlanId] ?? [])
+      : [];
     const selectedBatch = selectedRecipeId
       ? (state.experience.batches.find((batch) => batch.id === selectedBatchId) ?? null)
       : null;
@@ -739,6 +738,7 @@ export function useMealbook() {
       day: dayPlan(state, date),
       week,
       shopping,
+      shoppingWeek: listWeek,
       cookSession:
         state.experience.sessions.find((session) => session.id === cookSessionId) ?? null,
       selectedRecipe:
@@ -755,6 +755,8 @@ export function useMealbook() {
       notice,
       noticeIsError,
       undoLogId,
+      canUndo,
+      noticeNext,
       persistenceError,
       manualItems: [...state.experience.manualItems, ...legacyManual],
     };
@@ -773,6 +775,8 @@ export function useMealbook() {
     notice,
     noticeIsError,
     undoLogId,
+    canUndo,
+    noticeNext,
     persistenceError,
   ]);
 

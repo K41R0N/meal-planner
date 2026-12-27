@@ -5,6 +5,7 @@ import type {
   MealType,
   Nutrition,
   Recipe,
+  TimeFilter,
   WeekPlan,
 } from './types';
 import { emptyNutrition, mealTypes, timeFilters } from './types';
@@ -24,6 +25,7 @@ import type {
   Household,
   IngredientRule,
   KitchenItem,
+  PlanningHabits,
   PreparedBatch,
   PurchaseMatch,
   PurchaseRecord,
@@ -682,6 +684,35 @@ export const validateHousehold = (value: unknown, path: string): Household => {
   return {
     people,
     mealTimes: mealTimes.sort((left, right) => left.startTime.localeCompare(right.startTime)),
+    ...(value.planning === undefined
+      ? {}
+      : { planning: planningHabits(value.planning, `${path}.planning`) }),
+  };
+};
+
+const planningHabits = (value: unknown, path: string): PlanningHabits => {
+  if (!isRecord(value)) return fail(path, 'must describe the planning habits.');
+  const recipes = integer(value.recipes, `${path}.recipes`, 1);
+  if (recipes > 14) return fail(`${path}.recipes`, 'must be at most 14.');
+  if (value.time !== null && !timeFilters.includes(value.time as TimeFilter))
+    return fail(`${path}.time`, 'must be a time band or null.');
+  if (typeof value.useReady !== 'boolean')
+    return fail(`${path}.useReady`, 'must be true or false.');
+  if (!Array.isArray(value.prep) || value.prep.length > 14)
+    return fail(`${path}.prep`, 'must list at most 14 times to cook ahead.');
+  return {
+    recipes,
+    time: value.time as TimeFilter | null,
+    useReady: value.useReady,
+    prep: value.prep.map((raw, index) => {
+      const at = `${path}.prep[${index}]`;
+      if (!isRecord(raw)) return fail(at, 'must be a time to cook ahead.');
+      const weekday = integer(raw.weekday, `${at}.weekday`);
+      if (weekday > 6) return fail(`${at}.weekday`, 'must be 0 to 6.');
+      const minutes = integer(raw.minutes, `${at}.minutes`, 10);
+      if (minutes > 720) return fail(`${at}.minutes`, 'must be at most 720.');
+      return { weekday, startTime: timeOfDay(raw.startTime, `${at}.startTime`), minutes };
+    }),
   };
 };
 

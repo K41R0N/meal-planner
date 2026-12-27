@@ -1,4 +1,4 @@
-import { BookOpen, ChevronDown, Search, SlidersHorizontal } from 'lucide-react';
+import { BookOpen, ChevronDown, Search, SlidersHorizontal, X } from 'lucide-react';
 import { useDeferredValue, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { filterRecipes } from '@domain/catalog';
 import {
@@ -34,7 +34,14 @@ import {
   parseIngredientText,
 } from '../components/shared';
 import type { MealbookUIProps } from '../mealbook-contract';
-import { LabelledButton, RecipeCard, TimeChips, minutesText, timeWords } from './controls';
+import {
+  AppDialog,
+  LabelledButton,
+  RecipeCard,
+  TimeChips,
+  minutesText,
+  timeWords,
+} from './controls';
 import './recipe-workspace.css';
 
 const macroKeys: MacroKey[] = ['calories', 'protein', 'carbs', 'fat', 'fiber', 'sugar', 'sodium'];
@@ -430,6 +437,7 @@ export function EnhancedRecipeBook({
         return;
       }
       setFilterError('');
+      setAdvancedOpen(false);
     } catch (error) {
       setFilterError(
         error instanceof Error ? error.message : 'Check the advanced filter values and try again.',
@@ -475,7 +483,7 @@ export function EnhancedRecipeBook({
             className="mb-button--quiet"
             onClick={() => setManualOpen((open) => !open)}
           >
-            {manualOpen ? 'Close' : 'Write a recipe'}
+            Write a recipe
           </LabelledButton>
           <LabelledButton
             className="mb-button--quiet"
@@ -486,7 +494,18 @@ export function EnhancedRecipeBook({
         </div>
       </header>
 
-      {manualOpen && <ManualRecipeForm dispatch={dispatch} onDone={() => setManualOpen(false)} />}
+      {manualOpen && (
+        <AppDialog
+          open
+          onClose={() => setManualOpen(false)}
+          labelledBy="manual-recipe-title"
+          className="mb-recipe-dialog"
+        >
+          <div className="mb-dialog__surface">
+            <ManualRecipeForm dispatch={dispatch} onDone={() => setManualOpen(false)} />
+          </div>
+        </AppDialog>
+      )}
 
       <div className="mb-book-tools">
         <label className="mb-search">
@@ -506,7 +525,7 @@ export function EnhancedRecipeBook({
           aria-expanded={advancedOpen}
           onClick={toggleAdvanced}
         >
-          <SlidersHorizontal size={17} aria-hidden="true" /> {advancedOpen ? 'Close' : 'Filters'}
+          <SlidersHorizontal size={17} aria-hidden="true" /> Filters
         </button>
       </div>
       <TimeChips
@@ -564,213 +583,233 @@ export function EnhancedRecipeBook({
       </div>
 
       {advancedOpen && (
-        <section className="mb-book-filters" aria-label="Advanced recipe filters">
-          <div className="mb-workspace-filter-grid">
-            <label className="mb-field">
-              <span>Meal role</span>
-              <select
-                value={draft.role}
-                onChange={(event) =>
-                  setDraft((current) => ({
-                    ...current,
-                    role: event.target.value as Filters['role'],
-                  }))
-                }
+        <AppDialog
+          open
+          onClose={toggleAdvanced}
+          labelledBy="filters-title"
+          className="mb-recipe-dialog"
+        >
+          <section className="mb-dialog__surface mb-book-filters">
+            <header>
+              <h2 id="filters-title">Filters</h2>
+              <button
+                type="button"
+                className="mb-icon-button"
+                onClick={toggleAdvanced}
+                aria-label="Close"
               >
-                <option value="all">All meal roles</option>
-                {mealTypes.map((role) => (
-                  <option key={role} value={role}>
-                    {humanRole(role)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="mb-field">
-              <span>Sort</span>
-              <select
-                value={draft.sort}
-                onChange={(event) =>
-                  setDraft((current) => ({ ...current, sort: event.target.value as SortOrder }))
-                }
-              >
-                {sortOptions.map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="mb-field">
-              <span>
-                Minimum meal-prep rating <small>0 through 5; leave blank for any rating.</small>
-              </span>
-              <input
-                type="text"
-                inputMode="decimal"
-                value={draft.minMealPrep}
-                onChange={(event) =>
-                  setDraft((current) => ({ ...current, minMealPrep: event.target.value }))
-                }
-                placeholder="Any rating"
-              />
-            </label>
-          </div>
-
-          <FilterChips
-            label="Categories"
-            values={categories}
-            selected={draft.categories}
-            onChange={(categories) => setDraft((current) => ({ ...current, categories }))}
-          />
-          <FilterChips
-            label="Tags"
-            values={tags}
-            selected={draft.tags}
-            onChange={(tags) => setDraft((current) => ({ ...current, tags }))}
-          />
-
-          <div className="mb-workspace-filter-grid">
-            <label className="mb-field">
-              <span>
-                Include ingredients <small>Comma separated; every term must be present.</small>
-              </span>
-              <input
-                value={draft.includeIngredients}
-                onChange={(event) =>
-                  setDraft((current) => ({ ...current, includeIngredients: event.target.value }))
-                }
-                placeholder="e.g. chickpeas, lemon"
-              />
-            </label>
-            <label className="mb-field">
-              <span>
-                Exclude ingredients <small>Comma separated; any matching term is excluded.</small>
-              </span>
-              <input
-                value={draft.excludeIngredients}
-                onChange={(event) =>
-                  setDraft((current) => ({ ...current, excludeIngredients: event.target.value }))
-                }
-                placeholder="e.g. peanuts"
-              />
-            </label>
-          </div>
-
-          <fieldset className="mb-fieldset">
-            <legend>Nutrition range</legend>
-            <p className="mb-quiet">
-              Unknown values are never treated as zero. They do not match an active range and sort
-              after known values.
-            </p>
-            <div className="mb-workspace-macro-grid">
-              {macroKeys.map((key) => (
-                <div className="mb-workspace-macro-range" key={key}>
-                  <span>
-                    {macroLabels[key]} <small>({macroUnits[key]})</small>
-                  </span>
-                  <label>
-                    <span className="sr-only">Minimum {macroLabels[key]}</span>
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      value={draft.ranges[key].min}
-                      onChange={(event) =>
-                        setDraft((current) => ({
-                          ...current,
-                          ranges: {
-                            ...current.ranges,
-                            [key]: { ...current.ranges[key], min: event.target.value },
-                          },
-                        }))
-                      }
-                      placeholder="Min"
-                    />
-                  </label>
-                  <span aria-hidden="true">–</span>
-                  <label>
-                    <span className="sr-only">Maximum {macroLabels[key]}</span>
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      value={draft.ranges[key].max}
-                      onChange={(event) =>
-                        setDraft((current) => ({
-                          ...current,
-                          ranges: {
-                            ...current.ranges,
-                            [key]: { ...current.ranges[key], max: event.target.value },
-                          },
-                        }))
-                      }
-                      placeholder="Max"
-                    />
-                  </label>
-                </div>
-              ))}
+                <X size={19} />
+              </button>
+            </header>
+            <div className="mb-workspace-filter-grid">
+              <label className="mb-field">
+                <span>Meal role</span>
+                <select
+                  value={draft.role}
+                  onChange={(event) =>
+                    setDraft((current) => ({
+                      ...current,
+                      role: event.target.value as Filters['role'],
+                    }))
+                  }
+                >
+                  <option value="all">All meal roles</option>
+                  {mealTypes.map((role) => (
+                    <option key={role} value={role}>
+                      {humanRole(role)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="mb-field">
+                <span>Sort</span>
+                <select
+                  value={draft.sort}
+                  onChange={(event) =>
+                    setDraft((current) => ({ ...current, sort: event.target.value as SortOrder }))
+                  }
+                >
+                  {sortOptions.map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="mb-field">
+                <span>
+                  Minimum meal-prep rating <small>0 through 5; leave blank for any rating.</small>
+                </span>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={draft.minMealPrep}
+                  onChange={(event) =>
+                    setDraft((current) => ({ ...current, minMealPrep: event.target.value }))
+                  }
+                  placeholder="Any rating"
+                />
+              </label>
             </div>
-          </fieldset>
 
-          <fieldset className="mb-fieldset">
-            <legend>Nutrition value type</legend>
+            <FilterChips
+              label="Categories"
+              values={categories}
+              selected={draft.categories}
+              onChange={(categories) => setDraft((current) => ({ ...current, categories }))}
+            />
+            <FilterChips
+              label="Tags"
+              values={tags}
+              selected={draft.tags}
+              onChange={(tags) => setDraft((current) => ({ ...current, tags }))}
+            />
+
+            <div className="mb-workspace-filter-grid">
+              <label className="mb-field">
+                <span>
+                  Include ingredients <small>Comma separated; every term must be present.</small>
+                </span>
+                <input
+                  value={draft.includeIngredients}
+                  onChange={(event) =>
+                    setDraft((current) => ({ ...current, includeIngredients: event.target.value }))
+                  }
+                  placeholder="e.g. chickpeas, lemon"
+                />
+              </label>
+              <label className="mb-field">
+                <span>
+                  Exclude ingredients <small>Comma separated; any matching term is excluded.</small>
+                </span>
+                <input
+                  value={draft.excludeIngredients}
+                  onChange={(event) =>
+                    setDraft((current) => ({ ...current, excludeIngredients: event.target.value }))
+                  }
+                  placeholder="e.g. peanuts"
+                />
+              </label>
+            </div>
+
+            <fieldset className="mb-fieldset">
+              <legend>Nutrition range</legend>
+              <p className="mb-quiet">
+                Unknown values are never treated as zero. They do not match an active range and sort
+                after known values.
+              </p>
+              <div className="mb-workspace-macro-grid">
+                {macroKeys.map((key) => (
+                  <div className="mb-workspace-macro-range" key={key}>
+                    <span>
+                      {macroLabels[key]} <small>({macroUnits[key]})</small>
+                    </span>
+                    <label>
+                      <span className="sr-only">Minimum {macroLabels[key]}</span>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={draft.ranges[key].min}
+                        onChange={(event) =>
+                          setDraft((current) => ({
+                            ...current,
+                            ranges: {
+                              ...current.ranges,
+                              [key]: { ...current.ranges[key], min: event.target.value },
+                            },
+                          }))
+                        }
+                        placeholder="Min"
+                      />
+                    </label>
+                    <span aria-hidden="true">–</span>
+                    <label>
+                      <span className="sr-only">Maximum {macroLabels[key]}</span>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={draft.ranges[key].max}
+                        onChange={(event) =>
+                          setDraft((current) => ({
+                            ...current,
+                            ranges: {
+                              ...current.ranges,
+                              [key]: { ...current.ranges[key], max: event.target.value },
+                            },
+                          }))
+                        }
+                        placeholder="Max"
+                      />
+                    </label>
+                  </div>
+                ))}
+              </div>
+            </fieldset>
+
+            <fieldset className="mb-fieldset">
+              <legend>Nutrition value type</legend>
+              <label className="mb-check-row">
+                <input
+                  type="radio"
+                  name="recipe-book-nutrition-mode"
+                  checked={draft.nutritionMode === 'perServing'}
+                  onChange={() =>
+                    setDraft((current) => ({ ...current, nutritionMode: 'perServing' }))
+                  }
+                />
+                <span>
+                  <b>Normalized per serving</b>
+                  <small>
+                    Uses confirmed per-serving values. Whole-recipe reports normalize only when a
+                    recipe yield is known; unknown-basis values stay unknown.
+                  </small>
+                </span>
+              </label>
+              <label className="mb-check-row">
+                <input
+                  type="radio"
+                  name="recipe-book-nutrition-mode"
+                  checked={draft.nutritionMode === 'reported'}
+                  onChange={() =>
+                    setDraft((current) => ({ ...current, nutritionMode: 'reported' }))
+                  }
+                />
+                <span>
+                  <b>Reported source values</b>
+                  <small>
+                    Whole-recipe and unknown-basis reports may not be comparable to a serving. Use
+                    this view as reported, not as a normalized nutrition claim.
+                  </small>
+                </span>
+              </label>
+            </fieldset>
+
             <label className="mb-check-row">
               <input
-                type="radio"
-                name="recipe-book-nutrition-mode"
-                checked={draft.nutritionMode === 'perServing'}
-                onChange={() =>
-                  setDraft((current) => ({ ...current, nutritionMode: 'perServing' }))
+                type="checkbox"
+                checked={draft.favoritesOnly}
+                onChange={(event) =>
+                  setDraft((current) => ({ ...current, favoritesOnly: event.target.checked }))
                 }
               />
               <span>
-                <b>Normalized per serving</b>
-                <small>
-                  Uses confirmed per-serving values. Whole-recipe reports normalize only when a
-                  recipe yield is known; unknown-basis values stay unknown.
-                </small>
+                <b>Favorites only</b>
+                <small>Keep only recipes you marked for reuse.</small>
               </span>
             </label>
-            <label className="mb-check-row">
-              <input
-                type="radio"
-                name="recipe-book-nutrition-mode"
-                checked={draft.nutritionMode === 'reported'}
-                onChange={() => setDraft((current) => ({ ...current, nutritionMode: 'reported' }))}
-              />
-              <span>
-                <b>Reported source values</b>
-                <small>
-                  Whole-recipe and unknown-basis reports may not be comparable to a serving. Use
-                  this view as reported, not as a normalized nutrition claim.
-                </small>
-              </span>
-            </label>
-          </fieldset>
-
-          <label className="mb-check-row">
-            <input
-              type="checkbox"
-              checked={draft.favoritesOnly}
-              onChange={(event) =>
-                setDraft((current) => ({ ...current, favoritesOnly: event.target.checked }))
-              }
-            />
-            <span>
-              <b>Favorites only</b>
-              <small>Keep only recipes you marked for reuse.</small>
-            </span>
-          </label>
-          {filterError && (
-            <p className="mb-form-error" role="alert">
-              {filterError}
-            </p>
-          )}
-          <footer className="mb-workspace-filter-actions">
-            <LabelledButton className="mb-button--quiet" onClick={resetFilters}>
-              Reset filters
-            </LabelledButton>
-            <LabelledButton onClick={applyAdvancedFilters}>Apply filters</LabelledButton>
-          </footer>
-        </section>
+            {filterError && (
+              <p className="mb-form-error" role="alert">
+                {filterError}
+              </p>
+            )}
+            <footer className="mb-workspace-filter-actions">
+              <LabelledButton className="mb-button--quiet" onClick={resetFilters}>
+                Reset filters
+              </LabelledButton>
+              <LabelledButton onClick={applyAdvancedFilters}>Apply filters</LabelledButton>
+            </footer>
+          </section>
+        </AppDialog>
       )}
 
       <h2 className="sr-only">Recipes</h2>
@@ -921,7 +960,7 @@ function ManualRecipeForm({
   return (
     <form className="mb-manual-recipe" onSubmit={submit}>
       <header>
-        <h2>Write a recipe</h2>
+        <h2 id="manual-recipe-title">Write a recipe</h2>
         <p>
           It needs its time, servings, calories and macros, so it can be planned like the others.
         </p>

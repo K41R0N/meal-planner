@@ -1,10 +1,12 @@
 import type { AppState, MealType, Recipe, TimeFilter } from './types';
 import type {
+  BatchWeek,
   ExperienceState,
   Household,
   IngredientRule,
   KitchenItem,
   MealTime,
+  PlanningHabits,
   RecipeRating,
 } from './experience-types';
 import { perServingNutrition } from './nutrition';
@@ -59,6 +61,42 @@ export const mealTimesOn = (state: AppState, date: string): MealTime[] =>
     .filter((item) => item.weekdays.includes(weekdayOf(date)))
     .slice()
     .sort((left, right) => left.startTime.localeCompare(right.startTime));
+
+export const planningHabits = (state: AppState): PlanningHabits =>
+  state.experience?.household.planning ?? { recipes: 5, time: null, prep: [], useReady: true };
+
+const lastDay = (week: BatchWeek): string => {
+  const [year, month, day] = week.weekStart.split('-').map(Number);
+  return new Date(Date.UTC(year, month - 1, day + week.days - 1)).toISOString().slice(0, 10);
+};
+export const coversDate = (week: BatchWeek, date: string): boolean =>
+  week.weekStart <= date && date <= lastDay(week);
+
+/**
+ * The week a date belongs to. A confirmed plan holds until another is confirmed for that date, so
+ * drafting or looking at next week never takes today's meals away.
+ */
+export const weekOn = (experience: ExperienceState, date: string): BatchWeek | null => {
+  const covering = experience.weeks.filter((week) => coversDate(week, date));
+  const active = covering.find((week) => week.id === experience.activeWeekId);
+  if (active?.confirmed) return active;
+  return covering.filter((week) => week.confirmed).at(-1) ?? active ?? null;
+};
+
+/**
+ * The week to shop for: the current one, or, while that is still a draft, the confirmed week under
+ * way or next. Drafting a week never replaces the list someone is shopping from.
+ */
+export const shoppingWeek = (state: AppState, date: string): BatchWeek | null => {
+  const experience = state.experience;
+  if (!experience) return null;
+  const active = experience.weeks.find((week) => week.id === experience.activeWeekId) ?? null;
+  if (active?.confirmed) return active;
+  const confirmed = experience.weeks
+    .filter((week) => week.confirmed && lastDay(week) >= date)
+    .sort((left, right) => left.weekStart.localeCompare(right.weekStart));
+  return confirmed[0] ?? active;
+};
 
 export const peopleAtHome = (state: AppState): number =>
   (state.experience?.household ?? defaultHousehold()).people;
@@ -139,9 +177,7 @@ const frequencyWeight: Record<RecipeRating['frequency'], number> = {
 export const ratingWeight = (state: AppState, recipeId: string): number => {
   const rating = ratingOf(state, recipeId);
   if (!rating) return 1;
-  return (
-    frequencyWeight[rating.frequency] * (rating.stars === null ? 1 : starWeight[rating.stars])
-  );
+  return frequencyWeight[rating.frequency] * (rating.stars === null ? 1 : starWeight[rating.stars]);
 };
 
 // --- Time -------------------------------------------------------------------------------------
@@ -166,7 +202,8 @@ export const recipeMinutes = (state: AppState | null, recipe: Recipe): RecipeMin
     prep: recipe.prepMinutes,
     cook: recipe.cookMinutes,
     wait,
-    source: yours !== null ? 'yours' : recipe.estimates?.time === 'estimated' ? 'estimated' : 'stated',
+    source:
+      yours !== null ? 'yours' : recipe.estimates?.time === 'estimated' ? 'estimated' : 'stated',
   };
 };
 
@@ -222,9 +259,7 @@ export const kitchenMatches = (state: AppState, ingredient: string): KitchenItem
 /** Whether some of it is at home. An item recorded as 0 is used up, even for a staple. */
 export const atHome = (state: AppState, ingredient: string): boolean => {
   const items = kitchenMatches(state, ingredient);
-  return items.length > 0
-    ? items.some((item) => item.quantity !== 0)
-    : isStaple(state, ingredient);
+  return items.length > 0 ? items.some((item) => item.quantity !== 0) : isStaple(state, ingredient);
 };
 
 export interface KitchenFit {

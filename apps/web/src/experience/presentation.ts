@@ -103,6 +103,43 @@ export const shopAmount = (item: PurchaseItem): ShopAmount => {
 export const isCupboardCheck = (item: PurchaseItem): boolean =>
   item.quantity === null && !shopAmount(item).text && isSeasoning(item.name, item.aisle);
 
+/** What still has to be bought, leaving out what is at home and seasonings to check. */
+export const toBuy = (items: PurchaseItem[]): PurchaseItem[] =>
+  items.filter(
+    (item) =>
+      !item.covered &&
+      item.atHome?.kind !== 'staple' &&
+      item.atHome?.kind !== 'enough' &&
+      !isCupboardCheck(item),
+  );
+
+export interface KitchenLine {
+  name: string;
+  quantity: number | null;
+  unit: string | null;
+}
+const KITCHEN_UNITS =
+  'kg|g|ml|cl|l|litres?|liters?|oz|lbs?|tins?|cans?|jars?|packs?|packets?|bags?|bottles?|boxes|box|bunch(?:es)?|cloves?|slices?|cups?|tbsp|tsp';
+/** Reads "6 eggs, 500 g mince, milk" as three things at home. Words it does not know stay in the name. */
+export const kitchenLines = (text: string): KitchenLine[] =>
+  text
+    .split(/\n|;|,(?!\d)/)
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .map((part) => {
+      const match = new RegExp(
+        `^(\\d+(?:[.,]\\d+)?)\\s*(?:x\\s+)?(?:(${KITCHEN_UNITS})\\b\\s*(?:of\\s+)?)?(\\p{L}.*)$`,
+        'iu',
+      ).exec(part);
+      return match
+        ? {
+            name: match[3].trim(),
+            quantity: Number(match[1].replace(',', '.')),
+            unit: match[2] ?? null,
+          }
+        : { name: part, quantity: null, unit: null };
+    });
+
 /** Counts of a saved yield unit, e.g. "3 servings", "1 portion", "2 wraps". */
 export const countUnits = (count: number, unit: string): string => {
   const name = unit.trim().replace(/^recipe serving/i, 'serving') || 'portion';
@@ -127,6 +164,24 @@ export const dayName = (date: string): string => {
     day: 'numeric',
     month: 'short',
   }).format(parsed);
+};
+
+export const addDays = (date: string, days: number): string => {
+  const [year, month, day] = date.split('-').map(Number);
+  return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
+};
+export const weekDates = (weekStart: string, days = 7): string[] =>
+  Array.from({ length: days }, (_, offset) => addDays(weekStart, offset));
+
+/** "28 Dec to 3 Jan", or "7 to 13 Dec" inside one month. */
+export const rangeName = (weekStart: string, days = 7): string => {
+  const first = new Date(`${weekStart}T12:00:00`);
+  const last = new Date(`${addDays(weekStart, days - 1)}T12:00:00`);
+  const format = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' });
+  // Across New Year the browser's own range spells out both years.
+  return first.getFullYear() === last.getFullYear()
+    ? format.formatRange(first, last)
+    : `${format.format(first)} – ${format.format(last)}`;
 };
 
 // ---- Cooking --------------------------------------------------------------

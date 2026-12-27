@@ -1,6 +1,6 @@
 import type { AppState, MealType } from './types';
 import { experienceEngine as food } from './experience';
-import { mealTimesOn } from './household';
+import { mealTimesOn, weekOn } from './household';
 
 /** Brings each of today's meals in line with a confirmed or swapped week. */
 export function reconcileToday(state: AppState, date: string, mode: 'confirm' | 'swap'): AppState {
@@ -22,7 +22,7 @@ function reconcileMeal(
   const daily = today.choice;
   if (!daily || (today.status !== 'uncooked' && !(mode === 'swap' && today.status === 'ready')))
     return state;
-  const week = experience.weeks.find((item) => item.id === experience.activeWeekId);
+  const week = weekOn(experience, date);
   if (!week) return state;
   const use =
     mode === 'swap'

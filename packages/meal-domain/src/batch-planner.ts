@@ -1,6 +1,12 @@
 import { filterRecipes } from './catalog';
 import { isSeasoning } from './seasonings';
-import { peopleAtHome, ratingWeight, recipeMinutes, usableRecipes } from './household';
+import {
+  peopleAtHome,
+  planningHabits,
+  ratingWeight,
+  recipeMinutes,
+  usableRecipes,
+} from './household';
 import type { BatchPlanningAPI } from './experience-api';
 import type {
   BatchChoice,
@@ -13,7 +19,7 @@ import type {
   RecipeProfile,
   SwapRequest,
 } from './experience-types';
-import { mealTypes, type AppState, type MealType, type Recipe } from './types';
+import { defaultFilters, mealTypes, type AppState, type MealType, type Recipe } from './types';
 
 const finitePositive = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value > 0;
@@ -1073,6 +1079,18 @@ const useIsProtected = (state: AppState, use: BatchUse): boolean => {
   );
 };
 
+/** Eaten or on the stove now. Food that is only ready can still be planned for another meal. */
+const useHasHappened = (state: AppState, use: BatchUse): boolean =>
+  state.logs.some((log) => log.useId === use.id) ||
+  (state.experience?.dailyChoices ?? []).some(
+    (daily) =>
+      daily.useId === use.id &&
+      (daily.logId !== null ||
+        state.experience!.sessions.some(
+          (session) => session.id === daily.sessionId && session.finishedAt === null,
+        )),
+  );
+
 const sequentialTiming = (
   state: AppState,
   choices: BatchChoice[],
@@ -1128,11 +1146,6 @@ const recipeById = (state: AppState, recipeId: string): Recipe => {
 const assertWeekRange = (week: BatchWeek, date: string): void => {
   if (!dateOnly(date) || !new Set(datesFor(week.weekStart, week.days)).has(date))
     throw new Error('Meal date must stay inside this saved week range.');
-};
-const assertUseSlot = (recipe: Recipe, slot: MealType): void => {
-  if (!mealTypes.includes(slot)) throw new Error('Meal slot is not valid.');
-  if (!compatible(recipe, slot))
-    throw new Error(`${recipe.name} is not saved for the ${slot} role.`);
 };
 
 /** Splits portions evenly over the requested meals first, then over the recipes for each meal. */
@@ -1208,6 +1221,136 @@ const proposeWeek = (state: AppState, request: BatchPlanRequest, id: string): Ba
   };
 };
 
+/** The request for a suggested week, from the household's habits. Nothing has to be asked first. */
+export const habitRequest = (
+  state: AppState,
+  weekStart: string,
+  newId: (index: number) => string,
+  days = 7,
+): BatchPlanRequest => {
+  const { people, mealTimes } = state.experience!.household;
+  const habits = planningHabits(state);
+  const slots = mealTimes.map((item) => item.slot);
+  const span = { weekStart, days, slots };
+  const meals = [...mealsPerSlot(state, span).values()].reduce((sum, count) => sum + count, 0);
+  return {
+    ...span,
+    people,
+    distinctRecipes: Math.max(1, Math.min(habits.recipes, meals)),
+    targetPortions: meals * people,
+    windows: datesFor(weekStart, days).flatMap((date) =>
+      habits.prep.flatMap((item, index) =>
+        item.weekday === new Date(`${date}T12:00:00`).getDay()
+          ? [{ id: newId(index), date, startTime: item.startTime, availableMinutes: item.minutes }]
+          : [],
+      ),
+    ),
+    filters: { ...defaultFilters(), ...(habits.time ? { time: habits.time } : {}) },
+    strictTiming: false,
+    reuseReady: habits.useReady,
+    reuseOneOffs: true,
+  };
+};
+
+const startWeek = (state: AppState, weekStart: string, id: string, days = 7): BatchWeek => {
+  if (!Number.isInteger(days) || days < 1 || days > 7)
+    throw new Error('A week has one to seven days.');
+  if (!id.trim()) throw new Error('A saved draft needs an ID.');
+  if (!dateOnly(weekStart)) throw new Error('Week start must be a real YYYY-MM-DD date.');
+  return {
+    id,
+    label: `Week of ${weekStart}`,
+    weekStart,
+    days,
+    people: peopleAtHome(state),
+    slots: state.experience!.household.mealTimes.map((item) => item.slot),
+    windows: [],
+    choices: [],
+    uses: [],
+    confirmed: false,
+    createdAt: now(),
+    legacyPlanId: null,
+  };
+};
+
+/** Meals of the week from today on that have nothing planned. */
+export const openMeals = (
+  state: AppState,
+  week: BatchWeek,
+): Array<{ date: string; slot: MealType }> => {
+  const dates = datesFor(week.weekStart, week.days).filter((date) => date >= today());
+  const closed = new Set([
+    ...mealsNotEaten(state, dates, week.slots),
+    ...week.uses.map((use) => `${use.date}|${use.slot}`),
+    ...state
+      .experience!.dailyChoices.filter((daily) => daily.logId)
+      .map((daily) => `${daily.date}|${daily.slot}`),
+  ]);
+  return dates
+    .flatMap((date) => week.slots.map((slot) => ({ date, slot })))
+    .filter(({ date, slot }) => !closed.has(`${date}|${slot}`));
+};
+
+const fillWeek = (state: AppState, week: BatchWeek): BatchWeek => {
+  const open = openMeals(state, week);
+  if (open.length === 0) throw new Error('Every meal of this week has something planned.');
+  const slots = week.slots.filter((slot) => open.some((meal) => meal.slot === slot));
+  const meals = new Map(
+    slots.map((slot) => [slot, open.filter((meal) => meal.slot === slot).length]),
+  );
+  const habits = habitRequest(state, week.weekStart, () => 'unused');
+  const kept = new Set(week.choices.map((choice) => choice.recipeId));
+  const candidates = filterRecipes(usableRecipes(state), habits.filters, state).filter(
+    (recipe) => !kept.has(recipe.id) && slots.some((slot) => compatible(recipe, slot)),
+  );
+  const share = Math.round(
+    (habits.distinctRecipes * open.length) / (week.days * week.slots.length),
+  );
+  const request: BatchPlanRequest = {
+    ...habits,
+    days: week.days,
+    people: week.people,
+    slots,
+    distinctRecipes: Math.min(candidates.length, open.length, Math.max(share, slots.length)),
+    targetPortions: open.length * week.people,
+    windows: week.windows.map(copyWindow),
+  };
+  for (const slot of slots)
+    if (!candidates.some((recipe) => compatible(recipe, slot)))
+      throw new Error(`Your book has no other recipe for ${slot} that fits your planning habits.`);
+  validateRequest(request);
+  const { recipes, assignments, portions } = chooseScheduledRecipes(
+    candidates,
+    request.distinctRecipes,
+    state,
+    request,
+    (chosen) => portionsBySlot(chosen, request.targetPortions, slots, week.people, meals),
+  );
+  const free = new Set(open.map((meal) => `${meal.date}|${meal.slot}`));
+  const draft = makeDraftChoices(
+    state,
+    request,
+    recipes,
+    assignments,
+    new Set([...week.choices.map((choice) => choice.id), ...week.uses.map((use) => use.id)]),
+    portions,
+    new Set(
+      datesFor(week.weekStart, week.days)
+        .flatMap((date) => slots.map((slot) => `${date}|${slot}`))
+        .filter((key) => !free.has(key)),
+    ),
+  );
+  return {
+    ...week,
+    choices: sequentialTiming(
+      state,
+      [...week.choices.map(copyChoice), ...draft.choices],
+      week.windows,
+    ),
+    uses: [...week.uses.map(copyUse), ...draft.uses],
+  };
+};
+
 const rerollWeek = (state: AppState, week: BatchWeek, request: BatchPlanRequest): BatchWeek => {
   const rerollRequest: BatchPlanRequest = {
     ...request,
@@ -1276,7 +1419,13 @@ const rerollWeek = (state: AppState, week: BatchWeek, request: BatchPlanRequest)
   ]);
   const retainedIds = new Set(protectedChoices.map((choice) => choice.id));
   const retainedUses = week.uses.filter((use) => retainedIds.has(use.choiceId)).map(copyUse);
-  const occupiedTargets = new Set(retainedUses.map((use) => `${use.date}|${use.slot}`));
+  const occupiedTargets = new Set([
+    ...retainedUses.map((use) => `${use.date}|${use.slot}`),
+    // Days of this week that are over take no new meals.
+    ...datesFor(week.weekStart, week.days)
+      .filter((date) => date < today())
+      .flatMap((date) => week.slots.map((slot) => `${date}|${slot}`)),
+  ]);
   const regenerated = makeDraftChoices(
     state,
     rerollRequest,
@@ -1381,15 +1530,12 @@ const changeUse = (
   if (!choice) throw new Error('That meal no longer has a batch choice.');
   if (target.locked || choice.locked)
     throw new Error('Unlock this meal and batch before editing it.');
-  if (useIsProtected(state, target))
-    throw new Error(
-      'A logged or cooking meal cannot be moved, skipped, or rewritten as another historical meal.',
-    );
-  const recipe = recipeById(state, choice.recipeId);
+  if (useHasHappened(state, target))
+    throw new Error('A meal that is eaten or cooking stays where it is.');
   const date = patch.date ?? target.date;
   const slot = patch.slot ?? target.slot;
   assertWeekRange(week, date);
-  assertUseSlot(recipe, slot);
+  if (!mealTypes.includes(slot)) throw new Error('Meal slot is not valid.');
   const moved = date !== target.date || slot !== target.slot;
   // A meal dropped on another one trades places with it, when that one is free to move too.
   const other = moved
@@ -1397,11 +1543,10 @@ const changeUse = (
     : undefined;
   if (other) {
     const otherChoice = week.choices.find((item) => item.id === other.choiceId);
-    if (other.locked || otherChoice?.locked || useIsProtected(state, other))
+    if (other.locked || otherChoice?.locked || useHasHappened(state, other))
       throw new Error(
-        'The meal already there is kept, cooked or eaten, so it cannot trade places.',
+        'The meal already there is kept, cooking or eaten, so it cannot trade places.',
       );
-    if (otherChoice) assertUseSlot(recipeById(state, otherChoice.recipeId), target.slot);
   }
   return {
     ...week,
@@ -1545,7 +1690,7 @@ const choiceForReplacement = (
 ): BatchChoice => {
   const profile = profileFor(state, recipe.id);
   const ready =
-    allowReadyReuse && state.experience?.lastPlanRequest?.reuseReady
+    allowReadyReuse && (state.experience?.lastPlanRequest?.reuseReady ?? true)
       ? readyFor(state, recipe.id)
       : null;
   const reuseReady = ready !== null && ready.mealPortions + epsilon >= portions;
@@ -1683,6 +1828,99 @@ const swap = (state: AppState, week: BatchWeek, request: SwapRequest): BatchWeek
   };
 };
 
+const clearUse = (state: AppState, week: BatchWeek, useId: string): BatchWeek => {
+  const target = week.uses.find((use) => use.id === useId);
+  const choice = week.choices.find((item) => item.id === target?.choiceId);
+  if (!target || !choice) throw new Error('That planned meal no longer exists.');
+  if (target.locked || choice.locked) throw new Error('This recipe is kept. Let it go first.');
+  if (useHasHappened(state, target))
+    throw new Error('A meal that is eaten or cooking stays where it is.');
+  const uses = week.uses.filter((use) => use.id !== useId).map(copyUse);
+  // A batch cooked for this week keeps its real size. Anything else shrinks with the plan.
+  const cooked = !choice.reuseReady && preparedOrCookingChoice(state, week, choice);
+  const portions = choice.portions - target.portions;
+  const emptied = !uses.some((use) => use.choiceId === choice.id);
+  return {
+    ...week,
+    uses,
+    choices: sequentialTiming(
+      state,
+      week.choices.flatMap((item) => {
+        if (item.id !== choice.id || cooked) return [copyChoice(item)];
+        if (emptied || portions <= epsilon) return [];
+        return [
+          { ...copyChoice(item), portions, sourceServings: portions * item.sourceUnitsPerPortion },
+        ];
+      }),
+      week.windows,
+    ),
+  };
+};
+
+const placeRecipe = (
+  state: AppState,
+  week: BatchWeek,
+  recipeId: string,
+  date: string,
+  slot: MealType,
+): BatchWeek => {
+  const recipe = recipeById(state, recipeId);
+  assertWeekRange(week, date);
+  if (!mealTypes.includes(slot)) throw new Error('Meal slot is not valid.');
+  const there = week.uses.find((use) => use.date === date && use.slot === slot);
+  const thereChoice = week.choices.find((choice) => choice.id === there?.choiceId);
+  if (there && !there.skipped && thereChoice?.recipeId === recipeId) return week;
+  const base = there ? clearUse(state, week, there.id) : week;
+  const usedIds = new Set([
+    ...week.choices.map((choice) => choice.id),
+    ...week.uses.map((use) => use.id),
+  ]);
+  const startTime =
+    state.experience!.household.mealTimes.find((item) => item.slot === slot)?.startTime ?? null;
+  const portions = week.people;
+  const batch = base.choices.find((choice) => {
+    if (choice.recipeId !== recipeId || choice.locked || choice.reuseReady) return false;
+    if (preparedOrCookingChoice(state, base, choice)) return false;
+    const window = base.windows.find((item) => item.id === choice.windowId);
+    return !window || cookedBefore(window, { date, startTime });
+  });
+  const choice = batch
+    ? {
+        ...copyChoice(batch),
+        portions: batch.portions + portions,
+        sourceServings: (batch.portions + portions) * batch.sourceUnitsPerPortion,
+      }
+    : explicitSwapNotes(
+        choiceForReplacement(state, recipe, portions, null, generatedId('choice', usedIds), true),
+        recipe,
+        [slot],
+        false,
+      );
+  return {
+    ...base,
+    slots: base.slots.includes(slot) ? [...base.slots] : [...base.slots, slot],
+    choices: sequentialTiming(
+      state,
+      batch
+        ? base.choices.map((item) => (item.id === batch.id ? choice : copyChoice(item)))
+        : [...base.choices.map(copyChoice), choice],
+      base.windows,
+    ),
+    uses: [
+      ...base.uses.map(copyUse),
+      {
+        id: generatedId('use', usedIds),
+        choiceId: choice.id,
+        date,
+        slot,
+        portions,
+        locked: false,
+        skipped: false,
+      },
+    ],
+  };
+};
+
 const addRecipe = (
   state: AppState,
   week: BatchWeek | null,
@@ -1775,4 +2013,8 @@ export const batchPlanning: BatchPlanningAPI = {
   moveWindow,
   swap,
   addRecipe,
+  startWeek,
+  fillWeek,
+  placeRecipe,
+  clearUse,
 };

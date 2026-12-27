@@ -11,7 +11,7 @@ import type {
 } from './experience-types';
 import { cookedBefore } from './batch-planner';
 import { experienceEngine } from './experience';
-import { mealTimesOn, recipeMinutes } from './household';
+import { mealTimesOn, recipeMinutes, weekOn } from './household';
 
 /** A batch to cook today that is not simply today's meal. */
 export interface AheadBatch {
@@ -33,9 +33,6 @@ export interface DayPlan {
   /** Meal prep for this date, in cooking order. */
   ahead: AheadBatch[];
 }
-
-const activeWeekOf = (state: AppState): BatchWeek | null =>
-  state.experience?.weeks.find((week) => week.id === state.experience?.activeWeekId) ?? null;
 
 /** Batches planned into one of this date's cooking windows. */
 const prepOn = (state: AppState, week: BatchWeek, date: string): AheadBatch[] =>
@@ -75,7 +72,7 @@ export function dayPlan(state: AppState, date: string): DayPlan {
     time,
     context: experienceEngine.today(state, date, time.slot),
   }));
-  const week = activeWeekOf(state);
+  const week = state.experience ? weekOn(state.experience, date) : null;
   const eaten = new Set(meals.map((meal) => meal.context.use?.choiceId).filter(Boolean));
   // A week still being drafted is not a plan yet, though anything already on the stove is shown.
   const ahead = week

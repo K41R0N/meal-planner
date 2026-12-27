@@ -1,29 +1,38 @@
 /* Page base. Components are styled in experience/mealbook-ui.css; import review in import.css. */
 :root {
   color-scheme: light;
-  --mb-ink: #2a1226;
-  --mb-ink-soft: #513a4c;
-  --mb-muted: #6f5a6b;
-  --mb-aubergine: #4a1942;
+  /* Enamelware: white, one cobalt, and colours that only ever mean something. */
+  --mb-ink: #14213a;
+  --mb-ink-soft: #3a4763;
+  --mb-muted: #55627c;
+  --mb-brand: #1d3fae;
   --mb-ground: #ffffff;
   --mb-surface: #ffffff;
-  --mb-tint: #f7f0f5;
-  --mb-accent: #d4351c;
-  --mb-accent-deep: #b42a14;
-  --mb-butter: #ffd95a;
-  --mb-butter-soft: #fff1bd;
-  --mb-prep: #ecd6e8;
-  --mb-line: #e8dde5;
-  --mb-line-strong: #c9b6c5;
-  --mb-control-line: #93798e;
-  --mb-ready: #1f6b3a;
-  --mb-ready-soft: #e2f2e4;
-  --mb-warn: #8a4a00;
-  --mb-warn-soft: #fff1bd;
-  --mb-danger: #a32512;
-  --mb-radius: 14px;
-  --mb-font: 'Figtree Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --mb-display: 'Gabarito Variable', 'Figtree Variable', ui-sans-serif, system-ui, sans-serif;
+  --mb-tint: #f1f5fb;
+  --mb-accent: #1d3fae;
+  --mb-accent-deep: #15308a;
+  /* A meal. */
+  --mb-meal: #d6e2fb;
+  --mb-meal-soft: #edf3fe;
+  /* Time set aside to cook ahead. */
+  --mb-prep: #ffdfb8;
+  --mb-prep-soft: #fff1dd;
+  /* Ready to eat. */
+  --mb-ready: #1f6436;
+  --mb-ready-soft: #ddefd8;
+  /* The present moment, and nothing else. */
+  --mb-now: #d93a1f;
+  --mb-line: #dce4f1;
+  --mb-line-strong: #b6c4dc;
+  --mb-control-line: #7485a5;
+  --mb-warn: #7d4500;
+  --mb-warn-soft: #fff1dd;
+  --mb-danger: #a8260f;
+  --mb-danger-soft: #fdeae6;
+  --mb-radius: 12px;
+  --mb-font: 'Archivo Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --mb-display: var(--mb-font);
+  --mb-bar: 0px;
   color: var(--mb-ink);
   background: var(--mb-ground);
   font-family: var(--mb-font);

@@ -275,22 +275,25 @@ export function ShoppingPage({ model, dispatch }: Pick<MealbookUIProps, 'model' 
   });
   const putAway = () =>
     dispatch({
-      type: 'RUN',
-      command: {
-        type: 'kitchen.save',
-        items: toPutAway.map(({ id, item, quantity }) => ({
-          id,
-          name: item.name,
-          quantity,
-          unit: quantity === null ? null : item.unit,
-          place: ['produce', 'meat_fish', 'dairy_eggs'].includes(item.aisle)
-            ? ('fridge' as const)
-            : ('pantry' as const),
-          useBy: null,
-          note: '',
-        })),
-      },
+      type: 'DO',
+      commands: [
+        {
+          type: 'kitchen.save',
+          items: toPutAway.map(({ id, item, quantity }) => ({
+            id,
+            name: item.name,
+            quantity,
+            unit: quantity === null ? null : item.unit,
+            place: ['produce', 'meat_fish', 'dairy_eggs'].includes(item.aisle)
+              ? ('fridge' as const)
+              : ('pantry' as const),
+            useBy: null,
+            note: '',
+          })),
+        },
+      ],
       done: `${toPutAway.length} item${toPutAway.length === 1 ? '' : 's'} added to your kitchen.`,
+      next: { label: 'See kitchen', page: 'kitchen' },
     });
   const empty = items.length === 0 && manual.length === 0;
 
@@ -301,25 +304,36 @@ export function ShoppingPage({ model, dispatch }: Pick<MealbookUIProps, 'model' 
           <h1 id="shop-heading">Shop</h1>
           {!empty && (
             <p className="mb-shop-count">
-              <strong>
-                {remaining} item{remaining === 1 ? '' : 's'} remaining
-              </strong>
-              {total > remaining && <span>{total - remaining} done</span>}
+              <strong>{remaining ? `${remaining} to buy` : 'All bought'}</strong>
+              {total > remaining && (
+                <span>
+                  {total - remaining} of {total} done
+                </span>
+              )}
             </p>
           )}
         </div>
+        <AddItem dispatch={dispatch} />
       </header>
-      {(model.week || oneOffs.length > 0) && !empty && (
+      {total > 0 && (
+        <progress
+          className="mb-progress"
+          value={total - remaining}
+          max={total}
+          aria-label="Bought"
+        />
+      )}
+      {(model.shoppingWeek || oneOffs.length > 0) && !empty && (
         <ul className="mb-shop-scope" aria-label="Shopping for">
-          {model.week && model.week.choices.length > 0 && (
+          {model.shoppingWeek && model.shoppingWeek.choices.length > 0 && (
             <li>
               <button
                 type="button"
                 className="mb-link-button"
                 onClick={() => dispatch({ type: 'NAVIGATE', page: 'week' })}
               >
-                {weekName(model.week)}
-                {model.week.confirmed ? '' : ' (not confirmed yet)'}
+                {weekName(model.shoppingWeek)}
+                {model.shoppingWeek.confirmed ? '' : ' (not confirmed yet)'}
               </button>
             </li>
           )}
@@ -338,17 +352,23 @@ export function ShoppingPage({ model, dispatch }: Pick<MealbookUIProps, 'model' 
           ))}
         </ul>
       )}
-      <AddItem dispatch={dispatch} />
-      {toPutAway.length > 0 && (
-        <p className="mb-put-away">
-          <span>
-            {toPutAway.length} bought item{toPutAway.length === 1 ? '' : 's'} not in your kitchen
-            list yet
-          </span>
-          <LabelledButton className="mb-button--quiet mb-button--small" onClick={putAway}>
-            Put away in my kitchen
-          </LabelledButton>
-        </p>
+      {!remaining && total > 0 ? (
+        <section className="mb-shop-done">
+          <h2>{toPutAway.length ? 'All bought' : 'All bought and put away'}</h2>
+          {toPutAway.length ? (
+            <LabelledButton onClick={putAway}>Put away in my kitchen</LabelledButton>
+          ) : (
+            <LabelledButton onClick={() => dispatch({ type: 'NAVIGATE', page: 'today' })}>
+              See what to cook
+            </LabelledButton>
+          )}
+        </section>
+      ) : (
+        toPutAway.length > 0 && (
+          <button type="button" className="mb-link-button mb-put-away" onClick={putAway}>
+            Put the {toPutAway.length} bought so far in my kitchen
+          </button>
+        )
       )}
       {empty ? (
         <section className="mb-empty">

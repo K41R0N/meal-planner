@@ -110,6 +110,20 @@ export interface BatchPlanningAPI {
     patch: { date: string; startTime: string; availableMinutes: number },
   ): BatchWeek;
   swap(state: AppState, week: BatchWeek, request: SwapRequest): BatchWeek;
+  /** An empty week for the household's meals, to fill by hand. */
+  startWeek(state: AppState, weekStart: string, id: string, days?: number): BatchWeek;
+  /** Suggestions for the meals still open; everything already in the week stays as it is. */
+  fillWeek(state: AppState, week: BatchWeek): BatchWeek;
+  /** Puts a recipe on one meal, replacing what was there. A batch of it still to cook grows. */
+  placeRecipe(
+    state: AppState,
+    week: BatchWeek,
+    recipeId: string,
+    date: string,
+    slot: MealType,
+  ): BatchWeek;
+  /** Takes one meal off the plan, with the portions that were to be cooked for it. */
+  clearUse(state: AppState, week: BatchWeek, useId: string): BatchWeek;
   addRecipe(
     state: AppState,
     week: BatchWeek | null,

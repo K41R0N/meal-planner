@@ -121,10 +121,32 @@ test('an assistant can do everything the app can: every command is reachable', a
   await change({ action: 'add_recipe', recipeId: spare[1].id, portions: 2 });
   await change({ action: 'switch_week', weekId: week.id });
   await change({ action: 'fresh_ideas' });
+  now = (await call('get_week')).week;
+  const last = now.plannedMeals.at(-1);
+  now = await change({ action: 'take_off', plannedMealId: last.id });
+  assert.ok(!now.plannedMeals.some((item: { id: string }) => item.id === last.id));
+  assert.ok((await call('get_week')).openMeals.length > 0);
+  const planned = new Set(now.batches.map((batch: { recipeId: string }) => batch.recipeId));
+  const unused = spare.filter((recipe: { id: string }) => !planned.has(recipe.id));
+  now = await change({
+    action: 'put_on',
+    recipeId: unused[0].id,
+    date: last.date,
+    meal: last.meal,
+  });
+  const put = now.plannedMeals.find(
+    (item: { date: string; meal: string }) => item.date === last.date && item.meal === last.meal,
+  );
+  now = await change({ action: 'set_meal_portions', plannedMealId: put.id, portions: 5 });
+  assert.equal(now.batches.find((batch: { id: string }) => batch.id === put.batchId).portions, 5);
+  await change({ action: 'start_empty', weekStart: '2026-11-09' });
+  now = await change({ action: 'fill_open_meals' });
+  assert.equal(now.plannedMeals.length, 14);
+  await change({ action: 'switch_week', weekId: week.id });
   assert.match((await call('export_week_calendar')).content, /BEGIN:VCALENDAR/);
 
   await call('choose_meal', { meal: 'lunch' });
-  await call('choose_meal', { meal: 'lunch', recipeId: spare[2].id });
+  await call('choose_meal', { meal: 'lunch', recipeId: unused[1].id });
   const day = await call('set_portions', { meal: 'lunch', portions: 3 });
   assert.equal(day.meals[1].portions, 3);
   const cooking = await call('start_cooking', { meal: 'lunch' });
@@ -163,10 +185,21 @@ test('an assistant can do everything the app can: every command is reachable', a
   const settings = await call('get_settings');
   await call('set_household', {
     people: 2,
-    mealTimes: settings.household.mealTimes.map(
-      ({ slot, ...rest }: { slot: string }) => ({ meal: slot, ...rest }),
-    ),
+    mealTimes: settings.household.mealTimes.map(({ slot, ...rest }: { slot: string }) => ({
+      meal: slot,
+      ...rest,
+    })),
+    planning: {
+      ...settings.household.planning,
+      prep: [{ weekday: 0, startTime: '11:00', minutes: 120 }],
+    },
   });
+  const usual = await call('plan_week', { weekStart: '2026-11-16' });
+  assert.deepEqual(
+    usual.cookingWindows.map((item: { date: string }) => item.date),
+    ['2026-11-22'],
+  );
+  await change({ action: 'switch_week', weekId: week.id });
   await call('set_daily_targets', { calories: 2000, protein: null, carbs: null, fat: null });
 
   const shop = (value: unknown) => call('change_shopping_list', { change: value });

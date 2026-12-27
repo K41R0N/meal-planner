@@ -8,11 +8,14 @@ import {
   dayPlan,
   executeCommand,
   fitsTime,
+  habitRequest,
   mealsBeforeCooking,
   missingDetails,
   namesFood,
+  planningHabits,
   recipeMinutes,
   sameFood,
+  shoppingWeek,
   standingOf,
   suggestRecipes,
   suppliedPrint,
@@ -648,4 +651,202 @@ test('food cooked for one of today’s meals is not planned for another', () => 
   };
   assert.equal(planned(2), 0, 'both portions are for today’s lunch');
   assert.equal(planned(4), 2, 'only what today’s lunch leaves over');
+});
+
+test('an empty week is filled by hand, one meal at a time, and only its open meals are suggested', () => {
+  const [first, second] = bank.filter((recipe) => recipe.roles.includes('lunch'));
+  let snapshot = run(
+    createSnapshot(book()),
+    { type: 'week.start', weekId: 'w', weekStart: DATE },
+    { type: 'week.placeRecipe', recipeId: first.id, date: '2026-11-04', slot: 'lunch' },
+    { type: 'week.placeRecipe', recipeId: first.id, date: '2026-11-05', slot: 'lunch' },
+  );
+  // The same dish again is one bigger batch, not a second cook.
+  let week = activeWeek(snapshot.state)!;
+  assert.deepEqual([week.choices.length, week.choices[0].portions, week.uses.length], [1, 4, 2]);
+  assert.equal(week.choices[0].sourceServings, 4 * week.choices[0].sourceUnitsPerPortion);
+
+  // Another recipe on a taken meal replaces it, and the batch gives those portions back.
+  snapshot = run(snapshot, {
+    type: 'week.placeRecipe',
+    recipeId: second.id,
+    date: '2026-11-05',
+    slot: 'lunch',
+  });
+  week = activeWeek(snapshot.state)!;
+  assert.deepEqual(
+    week.choices.map((choice) => [choice.recipeId, choice.portions]),
+    [
+      [first.id, 2],
+      [second.id, 2],
+    ],
+  );
+
+  const filled = activeWeek(run(snapshot, { type: 'week.fill' }).state)!;
+  assert.equal(new Set(filled.uses.map((use) => `${use.date} ${use.slot}`)).size, 14);
+  for (const use of week.uses)
+    assert.deepEqual(
+      filled.uses.find((item) => item.id === use.id),
+      use,
+    );
+  assert.ok(filled.choices.every((choice) => !choice.locked));
+
+  // Taking the last meal of a batch off the plan takes the batch off the list.
+  snapshot = run(
+    snapshot,
+    ...week.uses.map((use): ApplicationCommand => ({ type: 'week.clearMeal', useId: use.id })),
+  );
+  assert.deepEqual(activeWeek(snapshot.state)!.choices, []);
+  assert.equal(
+    purchasePlanning.buildList(snapshot.state, activeWeek(snapshot.state)).items.length,
+    0,
+  );
+  assert.throws(
+    () => run(snapshot, { type: 'week.start', weekId: 'again', weekStart: DATE }),
+    /already a week/,
+  );
+});
+
+test('today and the week are one plan, whichever of them is changed', () => {
+  let snapshot = run(
+    createSnapshot(book()),
+    { type: 'week.propose', weekId: 'w', request: request() },
+    { type: 'week.confirm' },
+  );
+  const planned = (slot: string) => {
+    const week = activeWeek(snapshot.state)!;
+    const use = week.uses.find((item) => item.date === DATE && item.slot === slot);
+    return week.choices.find((choice) => choice.id === use?.choiceId)?.recipeId;
+  };
+  const now = (index: number) => dayPlan(snapshot.state, DATE).meals[index].context;
+  const inWeek = new Set(activeWeek(snapshot.state)!.choices.map((choice) => choice.recipeId));
+  const [spare, other] = bank.filter(
+    (recipe) => recipe.roles.includes('lunch') && !inWeek.has(recipe.id),
+  );
+  snapshot = run(snapshot, { type: 'today.choose', recipeId: spare.id, slot: 'lunch' });
+  assert.equal(planned('lunch'), spare.id);
+  assert.equal(now(1).recipe!.id, spare.id);
+  // Chosen by hand before, and still replaced when the calendar changes.
+  snapshot = run(snapshot, {
+    type: 'week.placeRecipe',
+    recipeId: other.id,
+    date: DATE,
+    slot: 'lunch',
+  });
+  assert.equal(now(1).recipe!.id, other.id);
+  snapshot = run(snapshot, { type: 'today.next', slot: 'lunch' });
+  assert.equal(planned('lunch'), now(1).recipe!.id);
+  assert.notEqual(now(1).recipe!.id, other.id);
+
+  // Drafting next week leaves today's plan alone.
+  const lunch = now(1).recipe!.id;
+  snapshot = run(snapshot, {
+    type: 'week.propose',
+    weekId: 'next',
+    request: request({ weekStart: '2026-11-09', windows: [] }),
+  });
+  assert.equal(activeWeek(snapshot.state)!.id, 'next');
+  assert.equal(now(1).recipe!.id, lunch);
+  assert.equal(now(1).use?.date, DATE);
+  assert.doesNotThrow(() => validateState(JSON.parse(JSON.stringify(snapshot.state))));
+});
+
+test('food that is ready but not eaten can still move to another day', () => {
+  let snapshot = run(
+    createSnapshot(book()),
+    { type: 'week.propose', weekId: 'w', request: request({ windows: [] }) },
+    { type: 'week.confirm' },
+  );
+  const lunch = dayPlan(snapshot.state, DATE).meals[1].context;
+  snapshot = run(
+    snapshot,
+    {
+      type: 'cook.start',
+      sessionId: 's',
+      recipeId: lunch.recipe!.id,
+      sourceServings: lunch.plannedSourceServings,
+      weekId: 'w',
+      choiceId: lunch.choice!.id,
+      slot: 'lunch',
+    },
+    {
+      type: 'cook.finish',
+      sessionId: 's',
+      batchId: 'b',
+      actualYield: lunch.plannedSourceServings,
+      yieldUnit: 'serving',
+      storage: 'fridge',
+      storageNotes: '',
+      reheatNotes: '',
+    },
+  );
+  const use = dayPlan(snapshot.state, DATE).meals[1].context.use!;
+  snapshot = run(snapshot, {
+    type: 'week.moveUse',
+    useId: use.id,
+    date: '2026-11-04',
+    slot: 'lunch',
+  });
+  const week = activeWeek(snapshot.state)!;
+  const moved = week.uses.find((item) => item.id === use.id)!;
+  assert.equal(moved.date, '2026-11-04');
+  assert.equal(week.choices.find((choice) => choice.id === moved.choiceId)!.readyBatchId, 'b');
+  assert.equal(food.availableUnits(snapshot.state, 'b'), lunch.plannedSourceServings);
+  // Today shows the meal it traded places with.
+  assert.notEqual(dayPlan(snapshot.state, DATE).meals[1].context.use?.id, use.id);
+  assert.doesNotThrow(() => validateState(JSON.parse(JSON.stringify(snapshot.state))));
+});
+
+test('planning habits stand behind every suggested week and survive a change of meal times', () => {
+  const { household } = book().experience!;
+  const planning = {
+    recipes: 4,
+    time: 'within30' as const,
+    prep: [{ weekday: 0, startTime: '11:00', minutes: 120 }],
+    useReady: true,
+  };
+  const snapshot = run(
+    createSnapshot(book()),
+    { type: 'household.set', household: { ...household, planning } },
+    { type: 'household.set', household: { ...household, people: 3 } },
+  );
+  assert.deepEqual(planningHabits(snapshot.state), planning);
+  const asked = habitRequest(snapshot.state, DATE, () => 'prep');
+  assert.deepEqual([asked.people, asked.distinctRecipes, asked.targetPortions], [3, 4, 42]);
+  assert.equal(asked.filters.time, 'within30');
+  assert.deepEqual(asked.windows, [
+    { id: 'prep', date: '2026-11-08', startTime: '11:00', availableMinutes: 120 },
+  ]);
+  const week = activeWeek(
+    run(snapshot, { type: 'week.propose', weekId: 'w', request: asked }).state,
+  )!;
+  assert.equal(week.uses.length, 14);
+  assert.throws(
+    () =>
+      run(snapshot, {
+        type: 'household.set',
+        household: { ...household, planning: { ...planning, recipes: 0 } },
+      }),
+    /recipes/,
+  );
+});
+
+test('drafting another week never replaces the list someone is shopping from', () => {
+  const lunch = bank.find((recipe) => recipe.roles.includes('lunch'))!;
+  const NEXT = '2026-11-09';
+  assert.equal(shoppingWeek(book(), DATE), null);
+  let snapshot = run(
+    createSnapshot(book()),
+    { type: 'week.start', weekId: 'now', weekStart: DATE },
+    { type: 'week.placeRecipe', recipeId: lunch.id, date: DATE, slot: 'lunch' },
+    { type: 'week.confirm' },
+    { type: 'week.start', weekId: 'next', weekStart: NEXT },
+    { type: 'week.placeRecipe', recipeId: lunch.id, date: NEXT, slot: 'lunch' },
+  );
+  assert.equal(activeWeek(snapshot.state)!.id, 'next');
+  assert.equal(shoppingWeek(snapshot.state, DATE)!.id, 'now');
+  // Once this week is over, the draft is what there is to shop for; confirming it says so earlier.
+  assert.equal(shoppingWeek(snapshot.state, NEXT)!.id, 'next');
+  snapshot = run(snapshot, { type: 'week.confirm' });
+  assert.equal(shoppingWeek(snapshot.state, DATE)!.id, 'next');
 });

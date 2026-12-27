@@ -1,8 +1,8 @@
-import { ChefHat, Clock3, Settings2, Shuffle, X } from 'lucide-react';
+import { ArrowRight, ChefHat, Clock3, Shuffle, X } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
 import type { AheadBatch, DayMeal } from '@domain/day';
-import type { CookingSession, PreparedBatch } from '@domain/experience-types';
-import { suggestRecipes, usableRecipes } from '@domain/household';
+import type { BatchWeek, CookingSession, PreparedBatch } from '@domain/experience-types';
+import { suggestRecipes, usableRecipes, weekOn } from '@domain/household';
 import { perServingNutrition } from '@domain/nutrition';
 import type { MealType, Recipe, TimeFilter } from '@domain/types';
 import type { MealbookUIProps } from '../mealbook-contract';
@@ -17,9 +17,10 @@ import {
   cookTime,
   minutesText,
 } from './controls';
-import { countUnits, dayName, ingredientAmount } from './presentation';
+import { addDays, countUnits, dayName, ingredientAmount, toBuy } from './presentation';
 import { RecipePicker } from './RecipePicker';
 import { StartCookDialog } from './StartCookDialog';
+import { weekFor } from './week-placing';
 
 type PageProps = Pick<MealbookUIProps, 'model' | 'dispatch'>;
 
@@ -90,29 +91,31 @@ function MealSlot({
   model,
   dispatch,
   meal,
-  time,
-  onChoose,
+  week,
+  open,
+  onOpen,
+  onChange,
   onAskYield,
 }: PageProps & {
   meal: DayMeal;
-  time: TimeFilter | undefined;
-  onChoose: () => void;
+  /** The confirmed week today belongs to. */
+  week: BatchWeek | null;
+  /** One meal at a time shows everything; the others are one line with their next action. */
+  open: boolean;
+  onOpen: () => void;
+  onChange: () => void;
   onAskYield: () => void;
 }) {
   const { context } = meal;
-  const { slot, name, startTime, minutes } = meal.time;
+  const { slot, name, startTime } = meal.time;
   const { recipe, batch } = context;
   const profile = recipe ? model.state.experience?.recipeProfiles[recipe.id] : undefined;
   if (!recipe)
     return (
-      <Slot at={startTime} name={name} detail={minutesText(minutes)}>
+      <Slot at={startTime} name={name}>
         <div className="mb-slot__empty">
-          <p>
-            {time
-              ? 'Nothing in your book fits this meal in that time.'
-              : 'Nothing chosen yet for this meal.'}
-          </p>
-          <LabelledButton onClick={onChoose}>Choose a recipe</LabelledButton>
+          <p>Nothing planned for this meal.</p>
+          <LabelledButton onClick={onChange}>Choose a recipe</LabelledButton>
         </div>
       </Slot>
     );
@@ -122,7 +125,7 @@ function MealSlot({
   const finished = context.status === 'ready' && context.availableUnits <= 0;
   const eaten = context.status === 'eaten';
   const forLater = context.use
-    ? (model.week?.uses.filter(
+    ? (week?.uses.filter(
         (use) => use.choiceId === context.use!.choiceId && use.date > model.date && !use.skipped,
       ) ?? [])
     : [];
@@ -133,7 +136,7 @@ function MealSlot({
       recipeId: recipe.id,
       sourceServings: servings,
       slot,
-      weekId: context.use ? model.week?.id : undefined,
+      weekId: context.use ? week?.id : undefined,
       choiceId: context.choice?.id,
       extraBatch: finished,
     });
@@ -147,17 +150,51 @@ function MealSlot({
       useId: context.use?.id,
       slot,
     });
+  const main = ready ? (
+    <LabelledButton onClick={eat}>Have a portion</LabelledButton>
+  ) : finished ? (
+    <LabelledButton onClick={cook}>Cook another batch</LabelledButton>
+  ) : (
+    <LabelledButton onClick={cook}>
+      <ChefHat size={18} aria-hidden="true" />
+      {context.status === 'cooking' ? 'Resume cooking' : 'Start cooking'}
+    </LabelledButton>
+  );
+  const status = statusWords[context.status] && (
+    <p className={`mb-meal__status is-${finished ? 'finished' : context.status}`}>
+      {finished ? 'All eaten' : statusWords[context.status]}
+      {ready && <span>{displayNumber(context.availableUnits)} left</span>}
+    </p>
+  );
+  if (!open || eaten)
+    return (
+      <Slot at={startTime} name={name}>
+        <article className={`mb-meal mb-meal--row ${eaten ? 'is-eaten' : ''}`}>
+          <button type="button" className="mb-meal__open" onClick={onOpen} aria-expanded={false}>
+            <RecipeVisual recipe={recipe} thumbnail />
+            <span>
+              <strong>{recipe.name}</strong>
+              {status ? null : <small>{cookTime(recipe, profile) ?? 'No time yet'}</small>}
+            </span>
+          </button>
+          <div className="mb-meal__side">
+            {status}
+            {!eaten && main}
+            {eaten && batch && context.availableUnits > 0 && (
+              <LabelledButton className="mb-button--quiet" onClick={eat}>
+                Have another portion
+              </LabelledButton>
+            )}
+          </div>
+        </article>
+      </Slot>
+    );
   return (
-    <Slot at={startTime} name={name} detail={minutesText(minutes)}>
-      <article className={`mb-meal ${eaten ? 'is-eaten' : ''}`}>
-        <RecipeVisual recipe={recipe} large={!eaten} />
+    <Slot at={startTime} name={name}>
+      <article className="mb-meal">
+        <RecipeVisual recipe={recipe} large />
         <div className="mb-meal__copy">
-          {statusWords[context.status] && (
-            <p className={`mb-meal__status is-${finished ? 'finished' : context.status}`}>
-              {finished ? 'All eaten' : statusWords[context.status]}
-              {ready && <span>{displayNumber(context.availableUnits)} left</span>}
-            </p>
-          )}
+          {status}
           <h3>
             <button
               type="button"
@@ -168,18 +205,14 @@ function MealSlot({
               {recipe.name}
             </button>
           </h3>
-          {!eaten && (
-            <>
-              <p className="mb-meal__time">
-                <Clock3 size={17} aria-hidden="true" />
-                {cookTime(recipe, profile) ?? 'No time yet'}
-              </p>
-              <Macros
-                nutrition={batch ? batch.nutritionPerUnit : perServingNutrition(recipe)}
-                per={batch ? countUnits(1, batch.yieldUnit).slice(2) : 'portion'}
-              />
-            </>
-          )}
+          <p className="mb-meal__time">
+            <Clock3 size={17} aria-hidden="true" />
+            {cookTime(recipe, profile) ?? 'No time yet'}
+          </p>
+          <Macros
+            nutrition={batch ? batch.nutritionPerUnit : perServingNutrition(recipe)}
+            per={batch ? countUnits(1, batch.yieldUnit).slice(2) : 'portion'}
+          />
           {ready && batch.storage === 'freezer' && (
             <p className="mb-callout">
               Frozen. {batch.reheatNotes || 'You saved no defrosting or reheating note.'}
@@ -209,38 +242,16 @@ function MealSlot({
               </p>
             </div>
           )}
-          {!eaten && (
-            <div className="mb-meal__actions">
-              {ready ? (
-                <LabelledButton onClick={eat}>Have a portion</LabelledButton>
-              ) : finished ? (
-                <LabelledButton onClick={cook}>Cook another batch</LabelledButton>
-              ) : (
-                <LabelledButton onClick={cook}>
-                  <ChefHat size={18} aria-hidden="true" />
-                  {context.status === 'cooking' ? 'Resume cooking' : 'Start cooking'}
-                </LabelledButton>
-              )}
-              {(context.status === 'uncooked' || finished) && (
-                <LabelledButton
-                  className="mb-button--quiet"
-                  onClick={() => dispatch({ type: 'NEXT_MEAL', slot, time })}
-                >
-                  <Shuffle size={17} aria-hidden="true" /> Another idea
-                </LabelledButton>
-              )}
-            </div>
-          )}
-          <div className="mb-inline-actions">
-            {eaten && batch && context.availableUnits > 0 && (
-              <button type="button" onClick={eat}>
-                Have another portion
-              </button>
+          <div className="mb-meal__actions">
+            {main}
+            {context.status !== 'cooking' && (
+              <LabelledButton className="mb-button--quiet" onClick={onChange}>
+                <Shuffle size={17} aria-hidden="true" /> Change
+              </LabelledButton>
             )}
-            <button type="button" onClick={onChoose}>
-              {eaten ? 'Choose something else' : 'Choose myself'}
-            </button>
-            {context.status === 'uncooked' && !context.use && (
+          </div>
+          {context.status === 'uncooked' && !context.use && (
+            <div className="mb-inline-actions">
               <button
                 type="button"
                 onClick={() =>
@@ -249,12 +260,48 @@ function MealSlot({
               >
                 Shop for it
               </button>
-            )}
-          </div>
+            </div>
+          )}
           {context.status === 'uncooked' && <RecipeInline recipe={recipe} servings={servings} />}
         </div>
       </article>
     </Slot>
+  );
+}
+
+/** The one thing to do next, on the page where it happens. */
+function NextStep({ model, dispatch, week }: PageProps & { week: BatchWeek | null }) {
+  const { state, date } = model;
+  const tomorrow = addDays(date, 1);
+  const ahead = weekFor(state, tomorrow);
+  const left = model.shoppingWeek?.confirmed ? toBuy(model.shopping.items).length : 0;
+  const step = left
+    ? {
+        text: `${countUnits(left, 'thing')} still to buy for this week.`,
+        label: 'Go shopping',
+        page: 'shopping' as const,
+      }
+    : ahead && !ahead.confirmed && ahead.uses.length > 0
+      ? { text: 'Your next week is a draft.', label: 'Look it over', page: 'week' as const }
+      : !ahead
+        ? {
+            text: week ? 'Nothing is planned after today.' : 'This week has no plan yet.',
+            label: 'Plan the week',
+            page: 'week' as const,
+          }
+        : null;
+  if (!step) return null;
+  return (
+    <button
+      type="button"
+      className="mb-next"
+      onClick={() => dispatch({ type: 'NAVIGATE', page: step.page })}
+    >
+      <span>{step.text}</span>
+      <b>
+        {step.label} <ArrowRight size={18} aria-hidden="true" />
+      </b>
+    </button>
   );
 }
 
@@ -326,8 +373,9 @@ function PrepSlot({
 }
 
 export function TodayPage({ model, dispatch }: PageProps) {
-  const { day, week, state } = model;
+  const { day, state } = model;
   const experience = state.experience!;
+  const week = weekOn(experience, model.date);
   const [time, setTime] = useState<TimeFilter>();
   const [choosing, setChoosing] = useState<MealType | null>(null);
   const [yieldFor, setYieldFor] = useState<MealType | null>(null);
@@ -357,12 +405,41 @@ export function TodayPage({ model, dispatch }: PageProps) {
     ...prepWindows.map((prep) => ({ at: prep[0].window?.startTime ?? '', meal: null, prep })),
   ].sort((a, b) => a.at.localeCompare(b.at));
 
+  // Opens on what is next: the first thing not done whose time has not long passed.
+  const clock = new Date();
+  const now = clock.getHours() * 60 + clock.getMinutes();
+  const undone = day.meals.filter((meal) => meal.context.status !== 'eaten');
+  const next =
+    undone.find((meal) => meal.context.status === 'cooking') ??
+    undone.find((meal) => {
+      const [hour, minute] = meal.time.startTime.split(':').map(Number);
+      return hour * 60 + minute + meal.time.minutes + 60 > now;
+    }) ??
+    undone.at(-1);
+  const [picked, setPicked] = useState<MealType | null>(null);
+  const openSlot = picked ?? next?.time.slot;
+  /** What one person eats today, when every meal's numbers are known. */
+  const planned = (['calories', 'protein'] as const).map((key) =>
+    day.meals.reduce<number | null>((sum, { context }) => {
+      const value = context.recipe && perServingNutrition(context.recipe)[key];
+      return sum === null || value === null || value === undefined
+        ? null
+        : sum + value * (context.choice ? (profileUnits(context.recipe!.id) ?? 1) : 1);
+    }, 0),
+  );
+  const startOf = (slot: MealType) =>
+    experience.household.mealTimes.find((item) => item.slot === slot)?.startTime ?? '';
   const comingUp = week?.confirmed
     ? week.uses
         .filter((use) => !use.skipped && use.date > model.date)
-        .sort((a, b) => a.date.localeCompare(b.date))
+        .sort(
+          (a, b) => a.date.localeCompare(b.date) || startOf(a.slot).localeCompare(startOf(b.slot)),
+        )
         .slice(0, 4)
     : [];
+  function profileUnits(recipeId: string) {
+    return experience.recipeProfiles[recipeId]?.sourceUnitsPerPortion;
+  }
   const recipeName = (choiceId: string) => {
     const choice = week?.choices.find((item) => item.id === choiceId);
     return state.recipes.find((item) => item.id === choice?.recipeId)?.name ?? 'Saved recipe';
@@ -388,27 +465,13 @@ export function TodayPage({ model, dispatch }: PageProps) {
           </h1>
           <p>
             {new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'long' }).format(date)}
+            {day.meals.length > 0 &&
+              planned[0] !== null &&
+              `, ${displayNumber(planned[0], 0)} kcal${planned[1] === null ? '' : ` and ${displayNumber(planned[1], 0)} g protein`} each`}
           </p>
         </div>
-        <TimeChips
-          label="Time to cook"
-          value={time}
-          onChange={(next) => {
-            setTime(next);
-            // Suggested meals move to something that fits; planned and chosen ones stay.
-            if (!next) return;
-            for (const meal of day.meals)
-              if (
-                meal.context.status === 'uncooked' &&
-                meal.context.choice?.origin === 'book' &&
-                !suggestRecipes(state, meal.time.slot, { time: next }).some(
-                  (recipe) => recipe.id === meal.context.recipe?.id,
-                )
-              )
-                dispatch({ type: 'NEXT_MEAL', slot: meal.time.slot, time: next });
-          }}
-        />
       </header>
+      <NextStep model={model} dispatch={dispatch} week={week} />
       {slots.length === 0 ? (
         <section className="mb-empty">
           <ChefHat size={31} aria-hidden="true" />
@@ -429,8 +492,10 @@ export function TodayPage({ model, dispatch }: PageProps) {
                 model={model}
                 dispatch={dispatch}
                 meal={item.meal}
-                time={time}
-                onChoose={() => setChoosing(item.meal!.time.slot)}
+                week={week}
+                open={item.meal.time.slot === openSlot}
+                onOpen={() => setPicked(item.meal!.time.slot)}
+                onChange={() => setChoosing(item.meal!.time.slot)}
                 onAskYield={() => setYieldFor(item.meal!.time.slot)}
               />
             ) : (
@@ -525,22 +590,13 @@ export function TodayPage({ model, dispatch }: PageProps) {
             </button>
           </section>
         )}
-        {slots.length > 0 && (
-          <button
-            type="button"
-            className="mb-link-button mb-today-settings"
-            onClick={() => dispatch({ type: 'NAVIGATE', page: 'settings' })}
-          >
-            <Settings2 size={16} aria-hidden="true" /> Change meal times and people
-          </button>
-        )}
       </div>
       {chooser && (
         <AppDialog open onClose={() => setChoosing(null)} labelledBy="choose-meal-title">
           <section className="mb-dialog__surface mb-dialog__surface--tall">
             <header>
               <h2 id="choose-meal-title">
-                What do you want for {chooser.time.name.toLowerCase()}?
+                {chooser.context.recipe ? 'Change' : 'Choose'} {chooser.time.name.toLowerCase()}
               </h2>
               <button
                 type="button"
@@ -552,6 +608,17 @@ export function TodayPage({ model, dispatch }: PageProps) {
               </button>
             </header>
             <TimeChips label="Time to cook" value={time} onChange={setTime} />
+            {suggestions.length > 1 && (
+              <LabelledButton
+                className="mb-button--quiet mb-button--wide"
+                onClick={() => {
+                  if (dispatch({ type: 'NEXT_MEAL', slot: chooser.time.slot, time }))
+                    setChoosing(null);
+                }}
+              >
+                <Shuffle size={17} aria-hidden="true" /> Pick one for me
+              </LabelledButton>
+            )}
             <RecipePicker
               recipes={usable}
               profiles={experience.recipeProfiles}

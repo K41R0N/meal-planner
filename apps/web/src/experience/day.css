@@ -1,4 +1,4 @@
-/* Time of day: Today's slots and the week calendar. Meals are butter, meal prep is lilac. */
+/* Today's meals, and the time and nutrition facts used wherever a recipe is chosen. */
 
 /* ---- Time chips and macros, used wherever a recipe is chosen ---- */
 .mb-time-chips {
@@ -128,7 +128,7 @@
 .mb-meal {
   overflow: hidden;
   border-radius: 20px;
-  background: var(--mb-butter-soft);
+  background: var(--mb-meal-soft);
 }
 .mb-meal > .mb-recipe-visual {
   height: 210px;
@@ -221,34 +221,93 @@
 .mb-meal .mb-inline-recipe,
 .mb-prep .mb-inline-recipe {
   padding: 0;
-  border-top: 1px solid rgba(42, 18, 38, 0.16);
+  border-top: 1px solid rgba(20, 33, 58, 0.16);
 }
 .mb-meal .mb-ingredient-list li,
 .mb-prep .mb-ingredient-list li {
-  border-color: rgba(42, 18, 38, 0.12);
+  border-color: rgba(20, 33, 58, 0.12);
 }
 .mb-inline-recipe .mb-method-list {
   margin: 0.9rem 0 0.5rem;
 }
-.mb-meal.is-eaten {
-  display: grid;
+.mb-meal--row {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  grid-template-columns: 92px minmax(0, 1fr);
+  justify-content: space-between;
+  gap: 0.5rem 0.8rem;
+  padding: 0.6rem 0.7rem;
+  border-radius: 14px;
+}
+.mb-meal__open {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 200px;
+  align-items: center;
+  gap: 0.8rem;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: none;
+  text-align: left;
+}
+.mb-meal__open > span {
+  display: grid;
+  gap: 0.1rem;
+}
+.mb-meal__open strong {
+  font-size: 1.02rem;
+  font-weight: 650;
+  line-height: 1.2;
+}
+.mb-meal__open:hover strong {
+  color: var(--mb-accent);
+}
+.mb-meal__open small {
+  color: var(--mb-ink-soft);
+  font-size: 0.88rem;
+}
+.mb-meal__open .mb-recipe-visual--thumb {
+  width: 60px;
+  height: 60px;
+  flex: 0 0 auto;
+}
+.mb-meal__side {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+.mb-meal--row.is-eaten {
   background: var(--mb-tint);
 }
-.mb-meal.is-eaten > .mb-recipe-visual {
-  height: 100%;
-  min-height: 110px;
+/* What to do next, in one line under the day. */
+.mb-next {
+  display: flex;
+  width: 100%;
+  min-height: 52px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.3rem 1rem;
+  margin: 0 0 1.4rem;
+  padding: 0.55rem 0;
+  border: solid var(--mb-line-strong);
+  border-width: 1px 0;
+  color: var(--mb-ink);
+  background: none;
+  text-align: left;
 }
-.mb-meal.is-eaten .mb-media-label {
-  display: none;
+.mb-next b {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--mb-accent);
+  font-weight: 650;
 }
-.mb-meal.is-eaten h3 {
-  font-size: 1.2rem;
-}
-.mb-meal.is-eaten .mb-meal__copy {
-  gap: 0.3rem;
-  padding: 0.8rem 1rem;
+.mb-next:hover b {
+  text-decoration: underline;
+  text-underline-offset: 4px;
 }
 .mb-prep {
   display: grid;
@@ -265,7 +324,7 @@
   padding: 0.9rem 0;
 }
 .mb-prep__item + .mb-prep__item {
-  border-top: 1px solid rgba(42, 18, 38, 0.16);
+  border-top: 1px solid rgba(20, 33, 58, 0.16);
 }
 .mb-prep__item > div:last-child {
   display: grid;
@@ -337,198 +396,7 @@
   text-decoration-color: var(--mb-line-strong);
   text-underline-offset: 4px;
 }
-.mb-today-settings {
-  display: inline-flex;
-  align-items: center;
-  justify-self: start;
-  gap: 0.4rem;
-}
-
-/* ---- Week calendar ---- */
-.mb-calendar-section {
-  margin-bottom: 2rem;
-}
-.mb-section-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.6rem 1rem;
-  margin-bottom: 0.8rem;
-}
-.mb-section-header h2,
-.mb-batches-heading {
-  margin: 0;
-}
-.mb-batches-heading {
-  margin-bottom: 0.8rem;
-}
-.mb-section-header > div {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-}
-.mb-event {
-  display: grid;
-  width: 100%;
-  align-content: start;
-  gap: 0.1rem;
-  padding: 0.45rem 0.6rem;
-  overflow: hidden;
-  border: 0;
-  border-radius: 10px;
-  color: var(--mb-ink);
-  background: var(--mb-butter);
-  line-height: 1.2;
-  text-align: left;
-}
-.mb-event--prep {
-  background: var(--mb-prep);
-}
-.mb-event:hover {
-  box-shadow: 0 0 0 2px var(--mb-ink);
-}
-.mb-event.is-skipped {
-  color: var(--mb-muted);
-  background: var(--mb-tint);
-}
-.mb-event.is-skipped strong {
-  text-decoration: line-through;
-}
-.mb-event.is-early {
-  box-shadow: inset 0 0 0 2px var(--mb-danger);
-}
-.mb-event.is-early small {
-  color: var(--mb-danger);
-  font-weight: 700;
-}
-.mb-event__time {
-  font-size: 0.8rem;
-  font-variant-numeric: tabular-nums;
-}
-.mb-event strong {
-  font-size: 0.95rem;
-  font-weight: 700;
-}
-.mb-event small {
-  font-size: 0.82rem;
-}
-.mb-calendar {
-  display: grid;
-  overflow: clip;
-  border: 1px solid var(--mb-line-strong);
-  border-radius: 16px;
-}
-.mb-calendar h3 {
-  display: grid;
-  height: 46px;
-  margin: 0;
-  padding: 0 0.4rem;
-  place-items: center;
-  border-bottom: 1px solid var(--mb-line-strong);
-  font-size: 0.95rem;
-  text-align: center;
-}
-.mb-calendar .is-today h3 {
-  color: #fff;
-  background: var(--mb-ink);
-}
-.mb-calendar__hours {
-  position: relative;
-  margin-top: 46px;
-}
-.mb-calendar__hours span {
-  position: absolute;
-  right: 0.5rem;
-  color: var(--mb-muted);
-  font-size: 0.78rem;
-  font-variant-numeric: tabular-nums;
-  transform: translateY(-50%);
-}
-.mb-calendar__hours span:first-child {
-  transform: none;
-}
-.mb-calendar > section {
-  min-width: 0;
-  border-left: 1px solid var(--mb-line);
-}
-.mb-calendar__day {
-  position: relative;
-  background-image: linear-gradient(var(--mb-line) 1px, transparent 1px);
-  cursor: cell;
-}
-.mb-calendar__day.is-over {
-  background-color: var(--mb-tint);
-}
-.mb-calendar .mb-event {
-  position: absolute;
-  right: 3px;
-  left: 3px;
-  width: auto;
-  cursor: grab;
-}
-.mb-calendar .mb-event:active {
-  cursor: grabbing;
-}
-.mb-calendar .mb-event strong {
-  display: -webkit-box;
-  overflow: hidden;
-  font-size: 0.86rem;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  line-clamp: 3;
-}
-.mb-calendar .mb-event--meal .mb-event__time {
-  position: absolute;
-  clip-path: inset(50%);
-}
-.mb-calendar .mb-event--meal strong {
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-}
-.mb-calendar .mb-event--meal small {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.mb-calendar .mb-event {
-  padding: 0.35rem 0.45rem;
-}
-.mb-day-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.mb-day-list > li {
-  display: grid;
-  gap: 0.7rem;
-  grid-template-columns: 74px minmax(0, 1fr);
-  padding: 0.8rem 0;
-  border-top: 1px solid var(--mb-line);
-}
-.mb-day-list h3 {
-  margin: 0.4rem 0 0;
-  font-size: 1rem;
-}
-.mb-day-list .is-today h3 {
-  width: fit-content;
-  height: fit-content;
-  padding: 0.2rem 0.5rem;
-  margin: 0.2rem 0 0 -0.5rem;
-  border-radius: 7px;
-  color: #fff;
-  background: var(--mb-ink);
-}
-.mb-day-list li > div {
-  display: grid;
-  gap: 0.4rem;
-}
-.mb-day-list .mb-quiet {
-  margin: 0.4rem 0;
-}
-.mb-day-list .mb-event {
-  min-height: 52px;
-}
+/* ---- Week settings ---- */
 .mb-batch-card__when {
   display: flex;
   align-items: center;
@@ -564,16 +432,16 @@
   .mb-slot__time h2 {
     font-size: 1.15rem;
   }
-  .mb-meal:not(.is-eaten) {
+  .mb-meal:not(.mb-meal--row) {
     display: grid;
     grid-template-columns: minmax(0, 0.85fr) minmax(0, 1fr);
   }
-  .mb-meal:not(.is-eaten) > .mb-recipe-visual {
+  .mb-meal:not(.mb-meal--row) > .mb-recipe-visual {
     height: auto;
     min-height: 330px;
     align-self: stretch;
   }
-  .mb-meal:not(.is-eaten) > .mb-recipe-visual img {
+  .mb-meal:not(.mb-meal--row) > .mb-recipe-visual img {
     position: absolute;
     inset: 0;
   }

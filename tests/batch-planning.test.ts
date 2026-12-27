@@ -740,7 +740,7 @@ test('portion edits reallocate only editable uses and moves trade places without
   };
   assert.throws(
     () => batchPlanning.changeUse(logged, planned, planned.uses[0].id, { skipped: true }),
-    /logged|historical/i,
+    /eaten or cooking/i,
   );
 });
 

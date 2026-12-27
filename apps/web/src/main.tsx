@@ -1,5 +1,4 @@
-import '@fontsource-variable/figtree';
-import '@fontsource-variable/gabarito';
+import '@fontsource-variable/archivo/wdth.css';
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';

@@ -4,6 +4,7 @@ import {
   CalendarDays,
   Check,
   ChefHat,
+  ChevronRight,
   ChevronDown,
   ExternalLink,
   Heart,
@@ -32,6 +33,7 @@ import {
   standingOf,
 } from '@domain/household';
 import { perServingNutrition } from '@domain/nutrition';
+import type { MealType } from '@domain/types';
 import type { PreparedBatch, RecipeProfile } from '@domain/experience-types';
 import { experienceEngine as food } from '@domain/experience';
 import { defaultRecipeProfile, type MealbookUIProps } from '../mealbook-contract';
@@ -42,11 +44,13 @@ import {
   localDate,
   macroLabels,
   macroUnits,
+  makeId,
 } from '../components/shared';
 import './mealbook-ui.css';
 import './surfaces.css';
 import './day.css';
 import './kitchen.css';
+import './calendar.css';
 import {
   AppDialog,
   DialogFeedbackContext,
@@ -57,7 +61,9 @@ import {
   timeParts,
 } from './controls';
 import { CookSurface } from './CookSurface';
-import { countUnits, ingredientAmount } from './presentation';
+import { addDays, countUnits, dayName, ingredientAmount, toBuy, weekDates } from './presentation';
+import { SlotPicker } from './SlotPicker';
+import { placeOn } from './week-placing';
 import { EnhancedRecipeBook, RecipeEditForm, RecipeProfileForm } from './RecipeWorkspace';
 import { EnhancedHistory } from './HistoryWorkspace';
 import { HouseholdForm } from './HouseholdForm';
@@ -100,15 +106,18 @@ function profileFor(
 
 function PrimaryNav({
   page,
+  left,
   dispatch,
   variant = 'desktop',
 }: Pick<MealbookUIProps, 'dispatch'> & {
   page: MealbookUIProps['model']['page'];
+  /** Things still to buy for a confirmed week. */
+  left: number;
   variant?: 'desktop' | 'mobile';
 }) {
   return (
     <nav
-      className={variant === 'desktop' ? 'mb-rail__nav' : 'mb-mobile-nav'}
+      className={variant === 'desktop' ? 'mb-bar__nav' : 'mb-mobile-nav'}
       aria-label="Primary navigation"
     >
       {NAV_ITEMS.map(({ page: itemPage, label, icon: Icon }) => (
@@ -121,6 +130,11 @@ function PrimaryNav({
         >
           <Icon size={19} aria-hidden="true" />
           <span>{label}</span>
+          {itemPage === 'shopping' && left > 0 && (
+            <span className="mb-count" aria-label={`${left} to buy`}>
+              {left}
+            </span>
+          )}
         </button>
       ))}
     </nav>
@@ -212,6 +226,9 @@ function EatDialog({
               />
             </label>
           )}
+        </div>
+        <details className="mb-detail">
+          <summary>Eaten another day?</summary>
           <label className="mb-field">
             <span>Date</span>
             <input
@@ -221,7 +238,7 @@ function EatDialog({
               required
             />
           </label>
-        </div>
+        </details>
         <footer>
           <LabelledButton
             className="mb-button--quiet"
@@ -248,26 +265,22 @@ const basisWords = (basis: string): string =>
 function RecipeDetail({ model, dispatch }: Pick<MealbookUIProps, 'model' | 'dispatch'>) {
   const recipe = model.selectedRecipe;
   const [editing, setEditing] = useState(false);
-  const [addToWeek, setAddToWeek] = useState(false);
-  const [mealSlot, setMealSlot] = useState<string>('');
+  /** What the person is deciding about: which meal to cook it for, or which day to plan it. */
+  const [deciding, setDeciding] = useState<'cook' | 'plan' | null>(null);
+  const [planFrom, setPlanFrom] = useState(model.date);
   const [startPrompt, setStartPrompt] = useState(false);
+  const [cookContext, setCookContext] = useState<{ slot?: MealType; ahead?: boolean }>({
+    ahead: true,
+  });
   const [sourceServings, setSourceServings] = useState(
     recipe?.baseServings ? String(recipe.baseServings) : '',
   );
-  const [portions, setPortions] = useState('1');
   useEffect(() => {
     setEditing(false);
-    setAddToWeek(model.selectedIntent === 'week');
+    setDeciding(model.selectedIntent === 'week' ? 'plan' : null);
+    setPlanFrom(model.date);
     setStartPrompt(model.selectedIntent === 'cook' && recipe?.baseServings === null);
     setSourceServings(recipe?.baseServings ? String(recipe.baseServings) : '');
-    setPortions(
-      recipe?.baseServings
-        ? String(
-            recipe.baseServings /
-              profileFor(recipe.id, model.state.experience?.recipeProfiles).sourceUnitsPerPortion,
-          )
-        : '1',
-    );
     if (recipe && model.selectedIntent === 'cook' && recipe.baseServings !== null)
       dispatch({ type: 'START_COOK', recipeId: recipe.id, sourceServings: recipe.baseServings });
   }, [recipe?.id, model.selectedIntent, model.selectedBatch?.id]);
@@ -277,25 +290,30 @@ function RecipeDetail({ model, dispatch }: Pick<MealbookUIProps, 'model' | 'disp
   const openMeals = model.day.meals.filter(
     ({ context }) => context.status === 'uncooked' || context.status === 'empty',
   );
-  // The meal this recipe suits, or extra cooking when today's meals are already under way.
-  const chosenSlot =
-    openMeals.find(({ time }) => time.slot === mealSlot)?.time.slot ??
-    (mealSlot === 'extra'
-      ? undefined
-      : (openMeals.find(({ time }) => recipe.roles.includes(time.slot)) ?? openMeals[0])?.time
-          .slot);
-  const cookFor = chosenSlot ? { slot: chosenSlot } : { ahead: true };
-  const startRecipeCooking = () => {
-    if (recipe.baseServings === null) {
-      setStartPrompt(true);
-      return;
-    }
+  const cookFor = (slot: MealType | null) => {
+    const context = slot ? { slot } : { ahead: true };
+    setCookContext(context);
+    if (recipe.baseServings === null) return setStartPrompt(true);
     dispatch({
       type: 'START_COOK',
       recipeId: recipe.id,
       sourceServings: sourceAmount,
-      ...cookFor,
+      ...context,
     });
+  };
+  const planOn = (date: string, slot: MealType) => {
+    const name = model.state.experience!.household.mealTimes.find(
+      (time) => time.slot === slot,
+    )?.name;
+    if (
+      dispatch({
+        type: 'DO',
+        commands: placeOn(model.state, recipe.id, date, slot, model.date, () => makeId('week')),
+        done: `${recipe.name} is on ${dayName(date)}, ${(name ?? slot).toLowerCase()}.`,
+        next: { label: 'See week', page: 'week' },
+      })
+    )
+      dispatch({ type: 'CLOSE_RECIPE' });
   };
   const standing = standingOf(model.state, recipe);
   const minutes = recipeMinutes(model.state, recipe);
@@ -319,6 +337,22 @@ function RecipeDetail({ model, dispatch }: Pick<MealbookUIProps, 'model' | 'disp
               <h2 id="recipe-detail-title">{recipe.name}</h2>
               <p>{recipe.creatorCredit || recipe.sourceName || 'Personal recipe'}</p>
             </div>
+            {!model.selectedBatch && (
+              <button
+                type="button"
+                className="mb-icon-button mb-favorite"
+                aria-pressed={recipe.favorite}
+                aria-label="Favorite"
+                onClick={() =>
+                  dispatch({
+                    type: 'UPDATE_RECIPE',
+                    recipe: { ...recipe, favorite: !recipe.favorite },
+                  })
+                }
+              >
+                <Heart size={20} fill={recipe.favorite ? 'currentColor' : 'none'} />
+              </button>
+            )}
             <button
               type="button"
               className="mb-icon-button"
@@ -369,113 +403,71 @@ function RecipeDetail({ model, dispatch }: Pick<MealbookUIProps, 'model' | 'disp
                 </LabelledButton>
               </div>
             ) : (
-              <div className="mb-recipe-detail__actions">
-                <div className="mb-cook-for">
-                  <label>
-                    <span className="sr-only">Cook it for</span>
-                    <select
-                      value={chosenSlot ?? 'extra'}
-                      onChange={(event) => setMealSlot(event.target.value)}
-                    >
-                      {openMeals.map(({ time }) => (
-                        <option key={time.slot} value={time.slot}>
-                          For today’s {time.name.toLowerCase()}
-                        </option>
-                      ))}
-                      <option value="extra">Extra, for later</option>
-                    </select>
-                  </label>
-                  <LabelledButton onClick={startRecipeCooking}>
-                    <ChefHat size={17} aria-hidden="true" /> Cook now
+              <>
+                <div className="mb-recipe-detail__actions">
+                  <LabelledButton
+                    aria-expanded={openMeals.length ? deciding === 'cook' : undefined}
+                    onClick={() =>
+                      openMeals.length
+                        ? setDeciding(deciding === 'cook' ? null : 'cook')
+                        : cookFor(null)
+                    }
+                  >
+                    <ChefHat size={18} aria-hidden="true" /> Cook now
                   </LabelledButton>
-                  {chosenSlot && (
-                    <LabelledButton
-                      className="mb-button--quiet"
-                      onClick={() =>
-                        dispatch({ type: 'CHOOSE_TODAY', recipeId: recipe.id, slot: chosenSlot })
-                      }
-                    >
-                      Put it on today
-                    </LabelledButton>
-                  )}
+                  <LabelledButton
+                    className="mb-button--quiet"
+                    aria-expanded={deciding === 'plan'}
+                    onClick={() => setDeciding(deciding === 'plan' ? null : 'plan')}
+                  >
+                    <CalendarDays size={18} aria-hidden="true" /> Plan it
+                  </LabelledButton>
+                  <LabelledButton
+                    className="mb-button--quiet"
+                    onClick={() =>
+                      dispatch({
+                        type: 'SHOP_RECIPE',
+                        recipeId: recipe.id,
+                        sourceServings: sourceAmount,
+                      })
+                    }
+                  >
+                    <ShoppingBasket size={18} aria-hidden="true" /> Shop for it
+                  </LabelledButton>
                 </div>
-                <LabelledButton
-                  className="mb-button--quiet"
-                  onClick={() =>
-                    dispatch({
-                      type: 'SHOP_RECIPE',
-                      recipeId: recipe.id,
-                      sourceServings: sourceAmount,
-                    })
-                  }
-                >
-                  <ShoppingBasket size={17} aria-hidden="true" /> Shop for it
-                </LabelledButton>
-                <LabelledButton
-                  className="mb-button--quiet"
-                  aria-expanded={addToWeek}
-                  onClick={() => setAddToWeek((value) => !value)}
-                >
-                  <CalendarDays size={17} aria-hidden="true" /> Add to my week
-                </LabelledButton>
-                <LabelledButton
-                  className="mb-button--quiet"
-                  aria-pressed={recipe.favorite}
-                  onClick={() =>
-                    dispatch({
-                      type: 'UPDATE_RECIPE',
-                      recipe: { ...recipe, favorite: !recipe.favorite },
-                    })
-                  }
-                >
-                  <Heart
-                    size={17}
-                    fill={recipe.favorite ? 'currentColor' : 'none'}
-                    aria-hidden="true"
-                  />{' '}
-                  Favorite
-                </LabelledButton>
-              </div>
-            )}
-            {addToWeek && !model.selectedBatch && !editing && (
-              <div className="mb-add-week">
-                <div className="mb-two-fields mb-two-fields--always">
-                  <label className="mb-field">
-                    <span>Portions to plan</span>
-                    <input
-                      type="number"
-                      min="1"
-                      step="1"
-                      inputMode="numeric"
-                      value={portions}
-                      onChange={(event) => setPortions(event.target.value)}
-                    />
-                  </label>
-                  <label className="mb-field">
-                    <span>Recipe servings to cook</span>
-                    <input
-                      type="number"
-                      min="0.25"
-                      step="any"
-                      inputMode="decimal"
-                      value={sourceServings}
-                      onChange={(event) => setSourceServings(event.target.value)}
-                    />
-                  </label>
-                </div>
-                <LabelledButton
-                  onClick={() =>
-                    dispatch({
-                      type: 'ADD_TO_WEEK',
-                      recipeId: recipe.id,
-                      sourceServings: numberFrom(sourceServings, recipe.baseServings ?? 1),
-                      portions: numberFrom(portions, 1),
-                    })
-                  }
-                >
-                  Add it
-                </LabelledButton>
-              </div>
+                {deciding === 'cook' && (
+                  <div className="mb-decide">
+                    <h3>Cook it for</h3>
+                    <div className="mb-choice-row">
+                      {openMeals.map(({ time }) => (
+                        <button key={time.slot} type="button" onClick={() => cookFor(time.slot)}>
+                          Today’s {time.name.toLowerCase()}
+                        </button>
+                      ))}
+                      <button type="button" onClick={() => cookFor(null)}>
+                        Later
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {deciding === 'plan' && !editing && (
+                  <div className="mb-decide">
+                    <header>
+                      <h3>Pick a day and meal</h3>
+                      <button
+                        type="button"
+                        className="mb-link-button"
+                        onClick={() =>
+                          setPlanFrom(planFrom === model.date ? addDays(model.date, 7) : model.date)
+                        }
+                      >
+                        {planFrom === model.date ? 'The week after' : 'The coming days'}
+                      </button>
+                    </header>
+                    <SlotPicker state={model.state} dates={weekDates(planFrom)} onPick={planOn} />
+                  </div>
+                )}
+              </>
             )}
             {editing ? (
               <RecipeEditForm
@@ -702,7 +694,7 @@ function RecipeDetail({ model, dispatch }: Pick<MealbookUIProps, 'model' | 'disp
         <StartCookDialog
           recipe={recipe}
           sourceServings={sourceAmount}
-          context={cookFor}
+          context={cookContext}
           dispatch={dispatch}
           onClose={() => setStartPrompt(false)}
         />
@@ -717,6 +709,7 @@ function SettingsPage({
   onRestore,
   onBankImport,
 }: Pick<MealbookUIProps, 'model' | 'dispatch' | 'onRestore' | 'onBankImport'>) {
+  const { household } = model.state.experience!;
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState<'restore' | 'bank' | null>(null);
   const choose = async (event: ChangeEvent<HTMLInputElement>, type: 'restore' | 'bank') => {
@@ -747,24 +740,41 @@ function SettingsPage({
           {message}
         </p>
       )}
-      <HouseholdForm household={model.state.experience!.household} dispatch={dispatch} />
-      <section>
-        <h2>What you ate</h2>
-        <p>See your food log, take an entry back and set daily goals.</p>
-        <LabelledButton
-          className="mb-button--quiet"
-          onClick={() => dispatch({ type: 'NAVIGATE', page: 'log' })}
-        >
-          History & goals
-        </LabelledButton>
-      </section>
-      <section>
-        <h2>Backup</h2>
-        <p>
-          Clearing browser data deletes your book. Download a backup first, or to move to another
-          device.
-        </p>
-        <div>
+      <button
+        type="button"
+        className="mb-setting"
+        onClick={() => dispatch({ type: 'NAVIGATE', page: 'log' })}
+      >
+        <span>
+          <strong>What you ate</strong>
+          <small>Your food log and daily goals</small>
+        </span>
+        <ChevronRight size={20} aria-hidden="true" />
+      </button>
+      <details className="mb-setting">
+        <summary>
+          <span>
+            <strong>Meal times and people</strong>
+            <small>
+              {countUnits(household.people, 'person').replace('persons', 'people')},{' '}
+              {household.mealTimes
+                .map((time) => `${time.name.toLowerCase()} at ${time.startTime}`)
+                .join(', ')}
+            </small>
+          </span>
+          <ChevronRight size={20} aria-hidden="true" />
+        </summary>
+        <HouseholdForm household={household} dispatch={dispatch} />
+      </details>
+      <details className="mb-setting" open>
+        <summary>
+          <span>
+            <strong>Backup</strong>
+            <small>Clearing browser data deletes your book, so keep a copy</small>
+          </span>
+          <ChevronRight size={20} aria-hidden="true" />
+        </summary>
+        <div className="mb-setting__actions">
           <LabelledButton onClick={() => dispatch({ type: 'EXPORT_BACKUP' })}>
             Download backup
           </LabelledButton>
@@ -780,9 +790,15 @@ function SettingsPage({
             />
           </label>
         </div>
-      </section>
-      <section>
-        <h2>Import recipes from a file</h2>
+      </details>
+      <details className="mb-setting">
+        <summary>
+          <span>
+            <strong>Import recipes from a file</strong>
+            <small>{model.state.recipes.length} recipes in your book</small>
+          </span>
+          <ChevronRight size={20} aria-hidden="true" />
+        </summary>
         <p>Add a Mealbook recipe file (JSON). You are asked before anything is replaced.</p>
         <label className={`mb-button mb-button--quiet mb-file-button ${busy ? 'is-disabled' : ''}`}>
           Choose a file
@@ -793,9 +809,17 @@ function SettingsPage({
             onChange={(event) => void choose(event, 'bank')}
           />
         </label>
-        <p className="mb-quiet">Current book: {model.state.recipes.length} recipes.</p>
-      </section>
-      <WeekCounts state={model.state} />
+      </details>
+      <details className="mb-setting">
+        <summary>
+          <span>
+            <strong>Your weeks</strong>
+            <small>How often a plan was confirmed, shopped and cooked</small>
+          </span>
+          <ChevronRight size={20} aria-hidden="true" />
+        </summary>
+        <WeekCounts state={model.state} />
+      </details>
     </section>
   );
 }
@@ -837,6 +861,7 @@ export function MealbookUI({
 }: MealbookUIProps) {
   const page = model.page;
   const cookMode = Boolean(model.cookSession);
+  const left = model.shoppingWeek?.confirmed ? toBuy(model.shopping.items).length : 0;
   const view = cookMode ? 'cook' : page;
   const lastView = useRef(view);
   // A new page starts at its top, with focus where a screen reader expects it.
@@ -852,35 +877,8 @@ export function MealbookUI({
         <a className="mb-skip-link" href="#mealbook-main">
           Skip to main content
         </a>
-        <aside className="mb-rail">
-          <button
-            type="button"
-            className="mb-wordmark"
-            onClick={() => dispatch({ type: 'NAVIGATE', page: 'today' })}
-          >
-            Mealbook
-          </button>
-          <PrimaryNav page={page} dispatch={dispatch} />
-          <div className="mb-rail__utility">
-            <button
-              type="button"
-              className={page === 'log' ? 'is-active' : ''}
-              onClick={() => dispatch({ type: 'NAVIGATE', page: 'log' })}
-            >
-              <ListChecks size={17} /> History & goals
-            </button>
-            <button
-              type="button"
-              className={page === 'settings' ? 'is-active' : ''}
-              onClick={() => dispatch({ type: 'NAVIGATE', page: 'settings' })}
-            >
-              <Settings size={17} /> Settings & backup
-            </button>
-            <span>Private to this device</span>
-          </div>
-        </aside>
         {!cookMode && (
-          <header className="mb-mobile-header">
+          <header className="mb-bar">
             <button
               type="button"
               className="mb-wordmark"
@@ -888,14 +886,27 @@ export function MealbookUI({
             >
               Mealbook
             </button>
-            <button
-              type="button"
-              className="mb-icon-button"
-              onClick={() => dispatch({ type: 'NAVIGATE', page: 'settings' })}
-              aria-label="Open settings"
-            >
-              <Settings size={20} />
-            </button>
+            <PrimaryNav page={page} left={left} dispatch={dispatch} />
+            <div className="mb-bar__more">
+              {(
+                [
+                  ['log', 'History and goals', ListChecks],
+                  ['settings', 'Settings and backup', Settings],
+                ] as const
+              ).map(([target, label, Icon]) => (
+                <button
+                  key={target}
+                  type="button"
+                  className={`mb-icon-button ${page === target ? 'is-active' : ''}`}
+                  aria-current={page === target ? 'page' : undefined}
+                  onClick={() => dispatch({ type: 'NAVIGATE', page: target })}
+                  aria-label={label}
+                  title={label}
+                >
+                  <Icon size={21} />
+                </button>
+              ))}
+            </div>
           </header>
         )}
         <main id="mealbook-main" className="mb-main" tabIndex={-1}>
@@ -942,6 +953,19 @@ export function MealbookUI({
           {model.notice && (
             <div className={`mb-toast ${model.noticeIsError ? 'mb-toast--error' : ''}`}>
               <span>{model.notice}</span>
+              {model.noticeNext && (
+                <button
+                  type="button"
+                  onClick={() => dispatch({ type: 'NAVIGATE', page: model.noticeNext!.page })}
+                >
+                  {model.noticeNext.label}
+                </button>
+              )}
+              {model.canUndo && (
+                <button type="button" onClick={() => dispatch({ type: 'UNDO' })}>
+                  Undo
+                </button>
+              )}
               {model.undoLogId && (
                 <button
                   type="button"
@@ -953,7 +977,7 @@ export function MealbookUI({
             </div>
           )}
         </div>
-        {!cookMode && <PrimaryNav page={page} dispatch={dispatch} variant="mobile" />}
+        {!cookMode && <PrimaryNav page={page} left={left} dispatch={dispatch} variant="mobile" />}
         {model.eating && (
           <EatDialog
             request={model.eating}

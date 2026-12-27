@@ -27,10 +27,7 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
-      '@fontsource-variable/figtree':
-        specifier: ^6.0.0
-        version: 6.0.0
-      '@fontsource-variable/gabarito':
+      '@fontsource-variable/archivo':
         specifier: ^6.0.0
         version: 6.0.0
       '@playwright/test':
@@ -458,11 +455,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@fontsource-variable/figtree@6.0.0':
-    resolution: {integrity: sha512-fJjZUuNjKa3b/zyJzZC6+47M28sVtfJbaQjHziDSazPwhd+YpV9M967ygkPwVSvm6KHoZWBLG1aOruprrYh2Iw==}
-
-  '@fontsource-variable/gabarito@6.0.0':
-    resolution: {integrity: sha512-IN/BAAkPkBMyVUvlE+abc/rVHFctQQgOViJtjvDubX369nPmrybDFkXvW9r64W+aVgm+E8Xwr6l3HLo9U6+auA==}
+  '@fontsource-variable/archivo@6.0.0':
+    resolution: {integrity: sha512-dWLt400bTsv722kvSHbtY82TljY6zreUEJijKQtJfbrR3hv9jO/xknO0wrYQegcWAe0Ymf3HGjjJ6cuAb01QyA==}
 
   '@hono/node-server@2.2.0':
     resolution: {integrity: sha512-eRiJ2DMgLE5RPSUmU/MApJpXf5TqK3RnGdqXldPExzX/90FdXN4o92r4TDSXowMSEJ6HSNJB6XfBiuiGsqdP4g==}
@@ -1513,9 +1507,7 @@ snapshots:
   '@esbuild/win32-x64@0.28.2':
     optional: true
 
-  '@fontsource-variable/figtree@6.0.0': {}
-
-  '@fontsource-variable/gabarito@6.0.0': {}
+  '@fontsource-variable/archivo@6.0.0': {}
 
   '@hono/node-server@2.2.0(hono@4.13.28)':
     dependencies:

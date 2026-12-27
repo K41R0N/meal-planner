@@ -20,6 +20,8 @@ export interface MealbookModel {
   day: DayPlan;
   week: BatchWeek | null;
   shopping: PurchaseList;
+  /** The week the shopping list belongs to. It stays put while another week is drafted. */
+  shoppingWeek: BatchWeek | null;
   cookSession: CookingSession | null;
   selectedRecipe: Recipe | null;
   selectedIntent: 'view' | 'cook' | 'week';
@@ -31,6 +33,10 @@ export interface MealbookModel {
   notice: string;
   noticeIsError: boolean;
   undoLogId: string | null;
+  /** The last gesture can be taken back, as long as nothing else has changed since. */
+  canUndo: boolean;
+  /** Where the work continues after what the notice says. */
+  noticeNext: { label: string; page: MealbookPage } | null;
   persistenceError: string;
   manualItems: ManualShoppingItem[];
 }

@@ -19,9 +19,22 @@ export interface MealTime {
   /** 0 is Sunday, 6 is Saturday. */
   weekdays: number[];
 }
+/** What every suggested week starts from, so planning one needs no questions. */
+export interface PlanningHabits {
+  /** How many different recipes in seven days. */
+  recipes: number;
+  /** The longest recipe to suggest, or null for any. */
+  time: TimeFilter | null;
+  /** Weekly times set aside to cook ahead. */
+  prep: Array<{ weekday: number; startTime: string; minutes: number }>;
+  /** Plan food that is already cooked before cooking more. */
+  useReady: boolean;
+}
 export interface Household {
   people: number;
   mealTimes: MealTime[];
+  /** Absent until the person changes one; `planningHabits` fills in the usual ones. */
+  planning?: PlanningHabits;
 }
 /** `never` keeps recipes with the ingredient out of the book and plans; `staple` is always at home. */
 export interface IngredientRule {
@@ -355,22 +368,9 @@ export type MealbookAction =
   | { type: 'UPDATE_PROFILE'; recipeId: string; profile: RecipeProfile }
   | { type: 'UPDATE_RECIPE'; recipe: Recipe; nutritionConfirmed?: boolean }
   | { type: 'ADD_RECIPE'; recipe: Recipe }
-  | { type: 'ADD_TO_WEEK'; recipeId: string; sourceServings: number; portions: number }
-  | { type: 'MAKE_WEEK'; request: BatchPlanRequest }
   | { type: 'SELECT_WEEK'; weekId: string }
-  | { type: 'CONFIRM_WEEK' }
-  | { type: 'REROLL_WEEK' }
   | { type: 'LOCK_CHOICE'; choiceId: string; locked: boolean }
   | { type: 'CHANGE_PORTIONS'; choiceId: string; portions: number }
-  | { type: 'MOVE_USE'; useId: string; date: string; slot: MealType }
-  | { type: 'SKIP_USE'; useId: string; skipped: boolean }
-  | {
-      type: 'MOVE_WINDOW';
-      windowId: string;
-      date: string;
-      startTime: string;
-      availableMinutes: number;
-    }
   | { type: 'PREVIEW_SWAP'; request: SwapRequest }
   | { type: 'APPLY_SWAP' }
   | { type: 'CANCEL_SWAP' }
@@ -387,5 +387,16 @@ export type MealbookAction =
   | { type: 'SET_TARGETS'; targets: Nutrition }
   /** Sends one shared application command as it is; `done` is the message shown afterwards. */
   | { type: 'RUN'; command: ApplicationCommand; done?: string }
+  /**
+   * One gesture of the person's, as one or more commands. The message names it and offers Undo and,
+   * where there is an obvious next step, the page it happens on.
+   */
+  | {
+      type: 'DO';
+      commands: ApplicationCommand[];
+      done: string;
+      next?: { label: string; page: MealbookPage };
+    }
+  | { type: 'UNDO' }
   | { type: 'EXPORT_CALENDAR' }
   | { type: 'EXPORT_BACKUP' };
